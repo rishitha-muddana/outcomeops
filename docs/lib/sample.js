@@ -1,12 +1,22 @@
 // Generate a repeatable workload. Downstream records are independent of trace success.
+import { shipping } from './shipping.js'
 export const scenarios = {
   release: 'Mapping regression',
   queue: 'Consumer backlog',
   memory: 'Pod memory pressure',
   control: 'Control day',
+  lost: 'Lost responses',
+  shipping: 'Shipping labels',
 }
-export function sample(scenario = 'release', seed = 41) {
+export const sample = (scenario = 'release', seed = 41) =>
+  labeled(scenario, seed).data
+
+// The answer key stays outside the snapshot, so the engine can be scored against it.
+// done is true, false or null when the day closed before the outcome was known.
+export function labeled(scenario = 'release', seed = 41) {
   if (!Object.hasOwn(scenarios, scenario)) throw Error('Unknown scenario')
+  if (scenario === 'shipping') return shipping(seed)
+  const truth = new Map()
   function random() {
     seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
     return seed / 4294967296
@@ -35,7 +45,8 @@ export function sample(scenario = 'release', seed = 41) {
       0.11, 0.19, 0.24, 0.15, 0.21, 0.28, 0.18, 0.19, 0.13, 0.09, 0.12, 0.09,
       0.08, 0.1,
     ][hour - 10]
-    let code = ''
+    let code = '',
+      lost = false
     if (workflow !== 'Statement') {
       if (draw < 0.012) code = 'UNAVAILABLE'
       else if (draw < 0.02) code = 'TIMEOUT'
@@ -51,10 +62,15 @@ export function sample(scenario = 'release', seed = 41) {
           release: 'FIELD_MISSING',
           queue: 'LAG_HIGH',
           memory: 'OOM_KILLED',
+          lost: 'TIMEOUT',
         }[scenario]
+        // The bank posted the money, then the reply never reached the agent.
+        lost = scenario === 'lost'
       }
     }
-    const attempts = code === 'RETRY_NO_KEY' || code === 'TIMEOUT' ? 2 : 1
+    const attempts =
+      code === 'RETRY_NO_KEY' || (code === 'TIMEOUT' && !lost) ? 2 : 1
+    truth.set(id, { done: !code || lost, cause: lost ? '' : code })
     const run = {
       id,
       minute,
@@ -63,7 +79,7 @@ export function sample(scenario = 'release', seed = 41) {
       cents,
       attempts,
       version: hour < 10 || scenario === 'control' ? 'v2.3' : 'v2.4',
-      agentOk: code !== 'UNAVAILABLE',
+      agentOk: code !== 'UNAVAILABLE' && !lost,
       accepted: !['UNAVAILABLE', 'TIMEOUT'].includes(code),
       tokens: Math.round(600 + volume * 2600) * attempts,
     }
@@ -81,7 +97,7 @@ export function sample(scenario = 'release', seed = 41) {
       }[code]
       data.signals.push({ id, minute, source, code })
     }
-    if (!run.accepted || code === 'OOM_KILLED') continue
+    if ((!run.accepted && !lost) || code === 'OOM_KILLED') continue
     const status =
       code === 'LAG_HIGH'
         ? 'pending'
@@ -100,5 +116,5 @@ export function sample(scenario = 'release', seed = 41) {
     if (code === 'RETRY_NO_KEY')
       data.ledger.push({ ...entry, ref: entry.ref + '-B' })
   }
-  return data
+  return { data, truth }
 }

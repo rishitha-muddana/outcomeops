@@ -1,19 +1,20 @@
-// Public data contract. All amounts use integer cents, times are UTC minute offsets.
-export const workflows = ['Transfer', 'Refund', 'Statement']
-export const codes = {
-  Adapter: ['FIELD_MISSING', 'RETRY_NO_KEY', 'MAPPING_ERROR'],
-  Kafka: ['LAG_HIGH'],
-  Kubernetes: ['OOM_KILLED'],
-  Gateway: ['TIMEOUT', 'UNAVAILABLE'],
-  Ledger: ['POLICY_DECLINE'],
-}
+// Public data contract. USD amounts use integer cents, times are UTC minute offsets.
+import { banking, rulebook } from './rules.js'
+export const workflows = Object.keys(banking.workflows)
 export const limit = 8 * 1024 * 1024
-export function validate(data) {
+export function validate(data, book = rulebook(data?.rules)) {
   function check(condition, msg) {
     if (!condition) throw new Error(msg)
   }
   const str = (s) => typeof s === 'string' && /^[A-Za-z0-9._-]{1,48}$/.test(s)
   const int = (n, max = 1439) => Number.isSafeInteger(n) && n >= 0 && n <= max
+  // The workflow's own rule decides which fields every run and record must carry.
+  const comparable = (item, { match }) =>
+    Object.entries(match).every(
+      ([field, type]) =>
+        Object.hasOwn(item, field) &&
+        (type === 'id' ? str(item[field]) : int(item[field], 1e9)),
+    )
   check(
     data?.schema === 1 &&
       typeof data.date === 'string' &&
@@ -46,10 +47,9 @@ export function validate(data) {
           (Number.isFinite(r.providerUsd) &&
             r.providerUsd >= 0 &&
             r.providerUsd <= 1000000)) &&
-        workflows.includes(r.workflow) &&
+        Object.hasOwn(book.workflows, r.workflow) &&
+        comparable(r, book.workflows[r.workflow]) &&
         str(r.version) &&
-        str(r.account) &&
-        int(r.cents, 1e9) &&
         typeof r.agentOk === 'boolean' &&
         typeof r.accepted === 'boolean' &&
         int(r.attempts, 100) &&
@@ -66,13 +66,15 @@ export function validate(data) {
     x.minute <= cutoff &&
     x.minute >= runs.get(x.id).minute
   for (const [i, e] of data.ledger.entries()) {
+    const rule = linked(e) && book.workflows[runs.get(e.id).workflow]
     check(
-      linked(e) &&
+      rule &&
         str(e.ref) &&
         !refs.has(e.ref) &&
-        str(e.account) &&
-        int(e.cents, 1e9) &&
-        ['posted', 'rejected', 'pending'].includes(e.status),
+        comparable(e, rule) &&
+        [rule.done, rule.waiting, rule.failed].some((states) =>
+          states.includes(e.status),
+        ),
       'Invalid or duplicate ledger record at index ' + i,
     )
     refs.add(e.ref)
@@ -80,9 +82,8 @@ export function validate(data) {
   for (const [i, s] of data.signals.entries()) {
     check(
       linked(s) &&
-        str(s.source) &&
-        Object.hasOwn(codes, s.source) &&
-        codes[s.source].includes(s.code),
+        Object.hasOwn(book.signals, s.code) &&
+        book.signals[s.code].source === s.source,
       'Invalid diagnostic signal at index ' + i,
     )
   }

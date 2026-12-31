@@ -54,6 +54,20 @@ Kafka and PostgreSQL must share the same operation IDs, payloads and monotonical
 
 For PostgreSQL, have the database owner supply a scoped view named `outcomeops_events` with one JSONB column named `event`. See [development SQL](../deploy/ledger.sql). Set LEDGER_DATABASE_URL for a read-only principal with SELECT on that view. Use a verified TLS connection outside the disposable test. The service polls the view in a read-only transaction and rejects results exceeding 10,000 rows. It never migrates an external database.
 
+For workflows beyond banking, set OUTCOMEOPS_RULES to a JSON file such as [shipping-rules.json](../examples/shipping-rules.json) and restart. The server stops with an error if the file is invalid. Rules sent inside an event are ignored. See [success rules](INTEGRATIONS.md#success-rules).
+
+## Agent trials
+
+The trial gives an agent 16 payment requests per set. Half meet a healthy bank and half meet one of eight faults. Nothing leaves your computer except the calls to the model you choose.
+
+1. Run `npm run agent -- --scripted` first. It follows fixed rules, needs no key and shows the full report. It is not an AI model.
+2. Run `npm run setup` in your own terminal to choose Ollama, OpenAI, Anthropic, OpenRouter or another OpenAI-compatible service. The model must support tool calls. The key is hidden as you type and saved to `.env` with owner-only permissions. To use a different key later, run it again.
+3. Run `npm run agent`. Each request is limited to eight model calls. Your provider may charge for them, so set a spending limit there first.
+
+The report compares what was broken, what the agent said and what the record shows. It lists separately any case where the agent itself did something unexpected, such as sending the wrong amount. Import `data/agent-run.json` to inspect each case, or add `--save` to see the day in the local console. Use `--repeat` for more sets.
+
+For TrueForge, set TRUEFORGE_BASE_URL and TRUEFORGE_MODEL and add `--trueforge`. The trial registers a temporary tool server, runs one session per request, reads the session events back and removes the registration. TrueForge blocks loopback addresses by default. On a development server only, start it with `OUTBOUND_URL_ALLOWED_HOSTS='["127.0.0.1"]'`.
+
 ## Diagnostics and experiments
 
 - **Direct model.** Configure MODEL_BASE_URL including the /v1 prefix, MODEL_NAME and optional MODEL_TOKEN. An OpenAI-compatible chat completions endpoint receives structured evidence with no raw IDs, amounts, account numbers or free-form log lines. HTTP is limited to loopback. The provider must support temperature and max_tokens.
@@ -68,7 +82,7 @@ The diagnostic path groups compatible signals, looks up the leading example, cou
 
 The console prefers a run's reported USD charge and otherwise estimates inference cost using token usage. API attempts and reviewer time are added separately. Configure BILLING_PROJECT and BILLING_ADMIN_KEY only with authorization to call the [OpenAI organization costs endpoint](https://platform.openai.com/docs/api-reference/usage/costs). The service polls a project-scoped UTC-day total every five minutes and displays it separately. This amount can include other work, lag usage and differ from the sum of run charges. It is never added a second time. Keep the privileged key out of the browser.
 
-The runtime reassesses the latest ingested day every ten seconds. Its admission check returns HTTP 403 for stale evidence, unhealthy feeds, unknown workflows, sensitive actions and insufficient evidence. The only eligible workflow is a supervised statement request. A fresh sample must be present within 15 minutes, collector lag must be zero when configured, and the default evidence thresholds must pass. Editing simulation settings does not relax this gate. It governs this API only. An external caller must honor denials. No transaction endpoint is exposed.
+The runtime reassesses the latest ingested day every ten seconds. Its admission check returns HTTP 403 for stale evidence, unhealthy feeds, unknown workflows, sensitive actions and insufficient evidence. Only workflows whose rule sets approval to false are eligible. Among the built-in ones, that is the supervised statement request. A workflow with unreported successes is held. A fresh sample must be present within 15 minutes, collector lag must be zero when configured, and the default evidence thresholds must pass. Editing simulation settings does not relax this gate. It governs this API only. An external caller must honor denials. No transaction endpoint is exposed.
 
 ## Kubernetes deployment control
 

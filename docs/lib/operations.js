@@ -1,13 +1,7 @@
-import {
-  diagnose,
-  causes,
-  metrics,
-  investigate,
-  verify,
-  fixes,
-  replay,
-} from './engine.js'
+import { diagnose, metrics, investigate, verify, replay } from './engine.js'
+import { describe } from './rules.js'
 import { benchmark } from './benchmark.js'
+import { evaluate } from './evaluation.js'
 import { icon, money, num, pct } from './visuals.js'
 const key = document.querySelector('meta[name=outcomeops]')?.content
 const esc = (x) =>
@@ -38,6 +32,13 @@ async function api(action, args = {}) {
     throw Error(res.error)
   return res
 }
+// The live gate knows its own workflows, which can differ from the open snapshot.
+const gates = (status) =>
+  status.assessment?.readiness.map((r) => r.name) ?? [
+    'Statement',
+    'Transfer',
+    'Refund',
+  ]
 const historyKey = 'outcomeops.audit.v2'
 let audit = []
 try {
@@ -55,7 +56,8 @@ function record(event) {
 export function mount(root, snapshot, settings, load, source) {
   const rows = verify(snapshot, settings),
     baseline = metrics(rows, settings)
-  const finding = investigate(rows).find((f) => Object.hasOwn(fixes, f.key))
+  const { book } = rows[0]
+  const finding = investigate(rows).find((f) => describe(book, f.key).repair)
   let busy = false,
     changed = null,
     lastStatus,
@@ -70,7 +72,8 @@ export function mount(root, snapshot, settings, load, source) {
  <div class="dual"><section class="card pad"><h2>Recovery proposal</h2>
  <div id="sandbox"></div></section>
  <section class="card pad"><h2>Rehearsal history</h2><p>Up to 25 simulation events in this browser. Only aggregate results are saved.</p><div id="audit"></div></section></div>
- <section class="card pad"><div class="heading compact"><h2>Regression benchmark</h2>${button('bench', 'Run 48,000 cases')}</div><p>Check all five repair rules across four synthetic workloads and five repeatable traffic samples. Pending operations, verified outcomes and policy denials must stay unchanged.</p><div id="results"></div></section>
+ <section class="card pad"><div class="heading compact"><h2>Regression benchmark</h2>${button('bench', 'Run 72,000 cases')}</div><p>Check every repair rule across six synthetic workloads and five repeatable traffic samples. Pending operations, verified outcomes and policy denials must stay unchanged.</p><div id="results"></div></section>
+ <section class="card pad"><div class="heading compact"><h2>Messy evidence test</h2>${button('messy', 'Run the test')}</div><p>Remove records, delay them, reverse them later and add misleading signals. Then score the checks against an answer key they never see. The damage rates are assumptions.</p><div id="messy"></div></section>
  <section class="card pad"><small>RECORDED LOCAL TEST · SYNTHETIC TRANSFERS</small>
  <h2>Why a diagnosis needs review</h2>
  <p>In a local TrueForge session, Qwen spotted the error code on 179 rejected transfers. It mistook that code for the field name.</p>
@@ -88,7 +91,8 @@ export function mount(root, snapshot, settings, load, source) {
       box.innerHTML = '<p>No eligible exception in this snapshot.</p>'
     } else {
       const code = finding.key
-      box.innerHTML = `<p>${causes[code][1]}</p>${row('Eligible signal', code)}${row('Affected', num(finding.count) + ' operations')}${row('Proposal', fixes[code][0])}
+      const { check, repair } = describe(book, code)
+      box.innerHTML = `<p>${check}</p>${row('Eligible signal', code)}${row('Affected', num(finding.count) + ' operations')}${row('Proposal', repair.name)}
     ${
       stage === 'initial'
         ? button('review', 'Review proposal', 'primary')
@@ -134,7 +138,9 @@ export function mount(root, snapshot, settings, load, source) {
    }
    ${status.assessment ? detail('Most recent automated evaluation', status.assessment) : ''}
    <h3>Admission check</h3><p>Test the gate against current ingested data and default policy. This grants no permissions.</p>
-   <div class="actions">${['Statement', 'Transfer', 'Refund'].map((w) => button('gate:' + w, w)).join('')}</div>
+   <div class="actions">${gates(status)
+     .map((w) => button('gate:' + w, w))
+     .join('')}</div>
    </section>
    <section class="card pad"><h2>Diagnostic agents</h2><p>Send an aggregate, de-identified description of the largest exception group to the configured model. No account numbers or transfer amounts are sent.</p>
    <div class="actions">${flags.model ? button('model', 'Ask model', 'primary') : ''}${flags.trueforge ? button('trueforge', 'Ask TrueForge', 'primary') : ''}${!flags.model && !flags.trueforge ? '<small>No provider configured</small>' : ''}</div>
@@ -184,6 +190,21 @@ export function mount(root, snapshot, settings, load, source) {
           .map(
             (r) =>
               `<tr><td>${r.label}</td><td>${num(r.n)}</td><td>${num(r.hidden)}</td><td>${num(r.resolved)}</td><td>${r.regressions}</td><td>${r.protectedChanges}</td></tr>`,
+          )
+          .join('') +
+        '</tbody></table></div>'
+      return
+    }
+    if (task === 'messy') {
+      find('#messy').innerHTML = '<p>Scoring 72,000 operations four times…</p>'
+      await new Promise((r) => setTimeout(r, 30))
+      const share = (x) => (x === null ? 'N/A' : pct(x, 1))
+      find('#messy').innerHTML =
+        '<div class="tablebox"><table><thead><tr><th>Evidence</th><th>Hidden failures caught</th><th>Alarms that were real</th><th>API receipt alone</th><th>Right cause</th><th>Wrong cause</th><th>Sent to a person</th></tr></thead><tbody>' +
+        evaluate(settings)
+          .map(
+            (r) =>
+              `<tr><td>${r.label}</td><td>${share(r.hidden.caught)}</td><td>${share(r.hidden.precision)}</td><td>${share(r.receipt.caught)}</td><td>${share(r.cause.correctRate)}</td><td>${share(r.cause.wrongRate)}</td><td>${share(r.cause.abstainRate)}</td></tr>`,
           )
           .join('') +
         '</tbody></table></div>'

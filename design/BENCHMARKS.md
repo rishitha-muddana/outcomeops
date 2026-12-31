@@ -30,14 +30,52 @@ To reproduce in the UI, start on Mapping regression, select all workflows, resto
 | Consumer backlog | 1,437 | 1,255 | 0 | 0 |
 | Pod memory pressure | 1,437 | 1,255 | 0 | 0 |
 | Control day | 480 | 298 | 0 | 0 |
+| Lost responses | 480 | 298 | 0 | 0 |
+| Shipping labels | 1,150 | 1,048 | 0 | 0 |
 
-Each synthetic failure includes a known signal. Matching those labels checks routing and accounting logic. It cannot measure diagnostic accuracy on ambiguous production incidents.
+Each synthetic failure includes a known signal, and the replay skips verified and pending cases by design. This is a guard against code changes. It cannot measure diagnostic accuracy, which is why the next test exists.
+
+### Messy evidence
+
+`npm run evaluate` uses the same six scenarios and five seeds. The generator keeps an answer key that the engine never receives. The evidence is then damaged at these rates per operation or signal.
+
+| Damage | Light | Moderate | Heavy |
+| --- | ---: | ---: | ---: |
+| Record missing from the export | 0.2% | 1% | 3% |
+| Record settles after the day closes | 0.2% | 1% | 3% |
+| Record looks final, then is reversed | 0.1% | 0.5% | 1.5% |
+| Signal lost | 5% | 15% | 30% |
+| Signal replaced by a wrong one | 2% | 5% | 10% |
+| Unrelated signal added | 5% | 15% | 30% |
+
+| Result | Clean | Light | Moderate | Heavy |
+| --- | ---: | ---: | ---: | ---: |
+| Hidden failures caught | 100.0% | 99.0% | 94.7% | 87.3% |
+| Hidden failures missed | 0 | 62 | 364 | 934 |
+| False alarms | 0 | 259 | 1,105 | 3,360 |
+| Alarms that were real | 100.0% | 96.1% | 85.4% | 65.7% |
+| Caught by the API receipt alone | 5.7% | 5.6% | 5.4% | 4.9% |
+| Unreported successes caught | 100.0% | 99.5% | 97.4% | 94.5% |
+| Right cause | 100.0% | 92.7% | 79.4% | 60.3% |
+| Wrong cause | 0.0% | 0.3% | 1.3% | 2.5% |
+| Sent to a person | 0.0% | 7.0% | 19.3% | 37.2% |
+
+Three things stand out. Missing and late records cause false alarms faster than reversals cause misses, so a complete export matters more than better diagnosis. When signals conflict, the rules usually ask for a person instead of guessing. A record that is reversed the next day cannot be caught by a one-day check.
+
+The damage rates are assumptions chosen to show how results degrade. Pending cases are left out of the score. Real incident data would have different rates and failure types.
+
+### Agent trials
+
+The scripted stand-in completes the trial in the automated tests. In one set of 16 requests it reports 14 successes, of which the ledger confirms 8. OutcomeOps raises 6 hidden failures and 1 unreported success.
+
+The same requests also ran through a local TrueForge 0.190.2 server with the 0.191.0 SDK. OutcomeOps read each verdict from the TrueForge session events. The model behind that server was the scripted stand-in, so this proves the trace reader and the tool connection. **No result from a real AI model is recorded yet.** Run `npm run agent` with your own model to produce one.
 
 ### Isolated service checks
 
 | Path | Evidence | Limit |
 | --- | --- | --- |
 | Kafka 3.9.1 | The queue scenario delivered 2,400 unique operations. Collector lag reached zero and 278 hidden failures were identified. | One local broker |
+| Rules and PostgreSQL 16 | A temporary database supplied one banking and one shipping operation through the read-only view. Both verified, and one was flagged as an unreported success. | One local database, two operations |
 | Kafka and PostgreSQL | Two identical events created one operation. A later database revision settled it. A stale replay left the settled result unchanged. | Disposable database, one revision pair |
 | Kubernetes 1.33.3 and etcd 3.5.21 | The API accepted a change from one to two desired replicas. A timeout restored one replica. The verification loop recognized a fixture-supplied status update. | Real API server, no worker nodes. Does not demonstrate actual pod recovery. |
 | TrueForge | A local 0.190.2 server created a session and streamed a completed advisory using the 0.191.0 SDK and a local Qwen model. | One mapping incident. No hosted tenant or production agent was used. |

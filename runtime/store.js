@@ -5,9 +5,12 @@ import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { validate } from '../docs/lib/contract.js'
 import { report } from '../docs/lib/engine.js'
+import { rulebook } from '../docs/lib/rules.js'
 
 export const utcDay = () => new Date().toISOString().slice(0, 10)
-export function store(path = 'data/outcomeops.sqlite') {
+// Rules belong to the operator. An incoming event can never bring or change them.
+export function store(path = 'data/outcomeops.sqlite', rules) {
+  const book = rulebook(rules)
   if (path !== ':memory:')
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
   const db = new DatabaseSync(path)
@@ -63,7 +66,7 @@ export function store(path = 'data/outcomeops.sqlite') {
       for (const { date, revision, run, ledger, signals } of batch) {
         if (!Number.isSafeInteger(revision) || revision < 1)
           throw Error('Invalid revision')
-        validate({ schema: 1, date, runs: [run], ledger, signals })
+        validate({ schema: 1, date, runs: [run], ledger, signals }, book)
         if (
           date > utcDay() ||
           [run, ...ledger, ...signals].some(
@@ -118,6 +121,7 @@ export function store(path = 'data/outcomeops.sqlite') {
     const data = {
       schema: 1,
       date,
+      ...(rules ? { rules } : {}),
       asOf:
         date === utcDay() ? Math.floor((Date.now() % 86400000) / 60000) : 1439,
       runs: [],

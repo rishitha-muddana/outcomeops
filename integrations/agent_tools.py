@@ -3,13 +3,12 @@
 import json
 import subprocess
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
 mcp = FastMCP("OutcomeOps")
 BRIDGE = Path(__file__).with_name("tools.js")
-Change = Literal["FIELD_MISSING", "RETRY_NO_KEY", "MAPPING_ERROR", "LAG_HIGH", "OOM_KILLED"]
 
 
 def run(tool: str, **kwargs) -> dict[str, Any]:
@@ -27,7 +26,7 @@ def run(tool: str, **kwargs) -> dict[str, Any]:
 
 @mcp.tool()
 def summarize_outcomes() -> dict[str, Any]:
-    """Compare reported and verified results. Return ranked hypotheses and example IDs."""
+    """Compare reported and verified results in both directions. Return ranked hypotheses and example IDs."""
     return run("summary")
 
 
@@ -38,8 +37,11 @@ def inspect_operation(operation_id: str) -> dict[str, Any]:
 
 
 @mcp.tool()
-def simulate_changes(changes: list[Change], coverage: int = 100) -> dict[str, Any]:
-    """Estimate selected fixes offline at 0 to 100 percent coverage. Never applies actions."""
+def simulate_changes(changes: list[str], coverage: int = 100) -> dict[str, Any]:
+    """Estimate fixes offline at 0 to 100 percent coverage. Never applies actions.
+
+    Use the signal codes listed under "changes" by summarize_outcomes.
+    """
     return run("simulate", changes=changes, coverage=coverage)
 
 

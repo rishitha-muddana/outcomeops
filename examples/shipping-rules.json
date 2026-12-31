@@ -1,0 +1,69 @@
+{
+  "workflows": {
+    "Shipment": {
+      "system": "carrier",
+      "record": "Carrier scan",
+      "done": ["picked_up"],
+      "waiting": ["label_created"],
+      "failed": ["cancelled"],
+      "match": {
+        "destination": "id",
+        "parcels": "count"
+      },
+      "grace": 240,
+      "approval": true
+    },
+    "Tracking": {
+      "system": "carrier",
+      "record": "Tracking reply",
+      "done": ["answered"],
+      "match": {
+        "destination": "id"
+      },
+      "approval": false
+    }
+  },
+  "signals": {
+    "ADDRESS_INVALID": {
+      "source": "Carrier",
+      "title": "Address rejected",
+      "check": "The carrier could not read the address. Compare the address format sent by this release with the carrier schema.",
+      "outcomes": ["Rejected"],
+      "repair": {
+        "kind": "complete",
+        "name": "Validate address",
+        "note": "Check the address before the label is bought."
+      }
+    },
+    "PICKUP_MISSED": {
+      "source": "Carrier",
+      "title": "Pickup missed",
+      "check": "The label exists but no driver scanned the parcel. Confirm the pickup booking before promising a date.",
+      "outcomes": ["Overdue", "Pending"],
+      "repair": {
+        "kind": "complete",
+        "name": "Rebook pickup",
+        "note": "Assume a second driver collects the parcel before cutoff."
+      }
+    },
+    "PARCEL_COUNT": {
+      "source": "Warehouse",
+      "title": "Parcel count",
+      "check": "The driver scanned a different number of parcels. Count the order before contacting the customer.",
+      "outcomes": ["Mismatch"],
+      "repair": {
+        "kind": "correct",
+        "fields": ["parcels"],
+        "name": "Match parcel count",
+        "note": "Send the requested number of parcels."
+      }
+    },
+    "CUSTOMER_CANCELLED": {
+      "source": "Orders",
+      "title": "Customer cancelled",
+      "check": "The customer cancelled before pickup. Keep the cancellation and confirm any refund.",
+      "outcomes": ["Rejected"],
+      "protected": true
+    }
+  }
+}
