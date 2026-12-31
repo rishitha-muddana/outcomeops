@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f5f7f8" />
+    <meta
+      name="description"
+      content="Investigate the gap between agent traces and real outcomes in an interactive, synthetic banking sandbox."
+    />
+    <title>OutcomeOps | Agent reliability</title>
+    <link rel="icon" href="./assets/mark.svg" />
+    <link
+      rel="preload"
+      href="./assets/inter.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip navigation</a>
+    <header>
+      <div class="wrap">
+        <div class="topline">
+          <a class="brand" href="#overview"
+            ><img
+              src="./assets/mark.svg"
+              alt=""
+              width="34"
+              height="34"
+            />OutcomeOps</a
+          >
+          <div class="toptools" id="tools"></div>
+        </div>
+        <nav aria-label="Workspace" id="nav"></nav>
+      </div>
+    </header>
+    <main id="main" class="wrap" tabindex="-1"></main>
+    <footer class="wrap">
+      <span>OutcomeOps &nbsp; / &nbsp; Rishitha Muddana</span
+      ><span id="footnote">Synthetic data • Local simulation</span>
+    </footer>
+    <dialog id="panel" aria-labelledby="paneltitle"></dialog>
+    <output role="status" id="toast"></output>
+    <input type="file" id="upload" accept=".json,application/json" hidden />
+    <noscript
+      >This dashboard requires JavaScript. The Node CLI can also produce an
+      offline report.</noscript
+    >
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
