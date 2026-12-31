@@ -942,3 +942,94 @@ dialog p:first-child {
     gap: 4px;
   }
 }
+#operations .card {
+  margin-bottom: 16px;
+}
+#operations .dual {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+#operations .heading.compact {
+  padding: 0;
+}
+#operations .evidence {
+  overflow-wrap: anywhere;
+  flex-wrap: wrap;
+}
+#operations .evidence span {
+  max-width: 100%;
+}
+#operations .evidence + button,
+#operations .evidence + .actions {
+  margin-top: 12px;
+}
+#operations details {
+  margin: 14px 0 0;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  overflow-wrap: anywhere;
+}
+#operations summary {
+  font-size: 13px;
+  font-weight: 540;
+  color: var(--teal);
+  cursor: pointer;
+}
+#operations pre {
+  overflow: auto;
+  background: #f6f8fa;
+  padding: 12px;
+  max-height: 300px;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+#operations .audit {
+  font-size: 13px;
+  border-left: 2px solid #22a085;
+  padding-left: 14px;
+}
+#operations .warning {
+  color: #a54824;
+}
+#operations .advice {
+  overflow-wrap: anywhere;
+}
+#operations .advice p {
+  color: #285e56;
+}
+#operations .tablebox {
+  margin-top: 18px;
+}
+@media (max-width: 800px) {
+  nav {
+    flex-wrap: wrap;
+    column-gap: 16px;
+    row-gap: 0;
+  }
+  nav a {
+    height: 34px;
+    font-size: 12px;
+    gap: 5px;
+  }
+  nav svg {
+    width: 14px;
+  }
+}
+@media (max-width: 510px) {
+  nav {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    column-gap: 1px;
+  }
+  nav a {
+    font-size: 11px;
+  }
+  nav svg {
+    display: none;
+  }
+}
+@media (max-width: 375px) {
+  nav a {
+    font-size: 10px;
+  }
+}

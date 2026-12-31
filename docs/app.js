@@ -1,3 +1,5 @@
+import { mount } from './lib/operations.js'
+let unmount
 import { sample, scenarios } from './lib/sample.js'
 import { limit, workflows } from './lib/contract.js'
 import {
@@ -40,6 +42,7 @@ const tabs = {
   simulate: ['Simulation', 'replay'],
   cost: ['Costs', 'dollar'],
   autonomy: ['Autonomy', 'layers'],
+  operations: ['Operations', 'pulse'],
 }
 const git = 'https://github.com/rishitha-muddana/outcomeops'
 let source = 'release',
@@ -104,6 +107,13 @@ function go(name) {
   else location.hash = name
 }
 function render() {
+  unmount?.()
+  unmount = null
+  const sourceLabel = {
+    custom: 'Imported snapshot',
+    feed: 'Ingested snapshot',
+    archive: 'Saved snapshot',
+  }[source]
   observer?.disconnect()
   const route = location.hash.slice(1)
   tab = Object.hasOwn(tabs, route) ? route : 'overview'
@@ -114,12 +124,15 @@ function render() {
     )
     .join('')
   $('#tools').innerHTML =
-    `<span class="env">${icon('bank', 16)} Banking sandbox</span><span class="grow"></span>${btn(icon('data') + (source === 'custom' ? ' Local file' : ' Demo data'), 'data', 'soft')}${btn(icon('help', 19) + '<span class="wide">Guide</span>', 'guide', 'quiet')}<a class="quiet" href="${git}" target="_blank" rel="noopener" aria-label="GitHub repository">${icon('code', 19)}<span class="wide">GitHub</span></a>`
+    `<span class="env">${icon('bank', 16)} Banking sandbox</span><span class="grow"></span>${btn(icon('data') + (sourceLabel ? ' Snapshot' : ' Demo data'), 'data', 'soft')}${btn(icon('help', 19) + '<span class="wide">Guide</span>', 'guide', 'quiet')}<a class="quiet" href="${git}" target="_blank" rel="noopener" aria-label="GitHub repository">${icon('code', 19)}<span class="wide">GitHub</span></a>`
   $('#tools [data-do="guide"]').ariaLabel = 'Guide'
   $('#footnote').textContent =
-    (source === 'custom' ? 'Local snapshot' : 'Synthetic data') +
-    ' · No live transactions'
+    (sourceLabel || 'Synthetic data') + ' · No live transactions'
   const headings = {
+    operations: [
+      'Operations',
+      'Review proposed changes, run regression checks and inspect execution history.',
+    ],
     overview: [
       'Outcome overview',
       'Compare agent-reported success with verified ledger records.',
@@ -157,11 +170,14 @@ function render() {
    )
    .join(
      '',
-   )}${source === 'custom' ? '<option value="custom" selected>Imported snapshot</option>' : ''}</select></label>
- ${tab !== 'autonomy' ? select('workflow', ['All workflows', ...workflows.filter((w) => snapshot.runs.some((r) => r.workflow === w))], workflow, 'Workflow') : ''}
+   )}${sourceLabel ? `<option value="${source}" selected>${sourceLabel}</option>` : ''}</select></label>
+ ${!['autonomy', 'operations'].includes(tab) ? select('workflow', ['All workflows', ...workflows.filter((w) => snapshot.runs.some((r) => r.workflow === w))], workflow, 'Workflow') : ''}
  <span class="date">${icon('calendar', 15)}${new Date(snapshot.date + 'T00:00:00Z').toLocaleDateString('en-US', { day: 'numeric', year: 'numeric', month: 'short', timeZone: 'UTC' })} · UTC</span>
  <span class="grow"></span>${btn(icon('filter', 16) + ' Settings', 'settings', 'quiet')}</div>
- ${{ overview, verify: verification, investigate: investigation, simulate: simulation, cost: costs, autonomy }[tab]()}`
+ ${{ operations: () => '<section id="operations"></section>', overview, verify: verification, investigate: investigation, simulate: simulation, cost: costs, autonomy }[tab]()}`
+  if (tab === 'operations') {
+    unmount = mount($('#operations'), snapshot, rules, load, source)
+  }
   if (tab === 'overview') chart()
   if (tab === 'verify') list()
   if (tab === 'simulate') comparison()
@@ -238,7 +254,7 @@ function chart() {
     el.innerHTML = plot(
       hours,
       el.clientWidth,
-      source !== 'custom' && source !== 'control',
+      ['release', 'queue', 'memory'].includes(source),
     )
   })
   observer.observe(el)
@@ -379,7 +395,7 @@ function comparison() {
 }
 function costs() {
   const buckets = [
-    ['Model tokens', m.inference],
+    ['Inference', m.inference],
     ['API attempts', m.tools],
     ['Review labor', m.reviews],
   ]
@@ -391,7 +407,7 @@ function costs() {
     ) +
     `<div class="dual"><section class="card pad"><h2>Cost composition</h2><div class="costbar">${buckets.map(([, v], i) => `<div style="background:${palette[i]};width:${(100 * v) / (m.cost || 1)}%"></div>`).join('')}</div>
  ${buckets.map(([key, v], i) => `<div class="driver">${legend(palette[i], key)}<b>${money(v)}</b><span>${pct(v, m.cost)}</span></div>`).join('')}</section>
- <section class="card pad"><h2>Pricing assumptions</h2><p>${money(rules.perMillion)} per million tokens, ${money(rules.request, 4)} per API attempt, and one ${money(rules.review)} manual review per exception. Pending records have no review charge.</p>${btn('Edit assumptions', 'settings')}</section></div>
+ <section class="card pad"><h2>Pricing assumptions</h2><p>${rows.filter((r) => r.providerUsd !== undefined).length} operations use reported provider charges. Other runs use ${money(rules.perMillion)} per million tokens, ${money(rules.request, 4)} per API attempt, and one ${money(rules.review)} manual review per exception. Pending records have no review charge.</p>${btn('Edit assumptions', 'settings')}</section></div>
  <section class="card">${panelHead('Workflow economics')}${table(
    ['Workflow', 'Operations', 'Verified', 'Total spend', 'Per verified'],
    [...group(rows, (r) => r.workflow)]
@@ -496,7 +512,7 @@ const actions = {
   data: () =>
     modal(
       'Snapshot data',
-      `<p>${source === 'custom' ? 'Imported snapshot' : scenarios[source] + ' · Synthetic banking activity'}</p>
+      `<p>${source === 'custom' || source === 'feed' || source === 'archive' ? 'Loaded snapshot' : scenarios[source] + ' · Synthetic banking activity'}</p>
  <p>${num(snapshot.runs.length)} runs · ${num(snapshot.ledger.length)} ledger records · ${num(snapshot.signals.length)} signals</p>
  <div class="actions">${btn('Download JSON', 'snapshot')}${btn('Import JSON', 'import', 'primary')}</div>
  <h3>Use your own dataset</h3><p>Download the sample to see the required format. Import a de-identified JSON file up to 8 MiB. It is processed in this tab and discarded on reload. Avoid real customer data.</p>
@@ -508,13 +524,18 @@ const actions = {
     download('analysis.json', {
       date: snapshot.date,
       source,
-      scope: tab === 'autonomy' ? 'All workflows' : workflow,
+      scope: ['autonomy', 'operations'].includes(tab)
+        ? 'All workflows'
+        : workflow,
       policy: rules,
-      metrics: tab === 'autonomy' ? metrics(verify(snapshot, rules), rules) : m,
-      findings:
-        tab === 'autonomy' ? investigate(verify(snapshot, rules)) : findings,
+      metrics: ['autonomy', 'operations'].includes(tab)
+        ? metrics(verify(snapshot, rules), rules)
+        : m,
+      findings: ['autonomy', 'operations'].includes(tab)
+        ? investigate(verify(snapshot, rules))
+        : findings,
       readinessAll: readiness(verify(snapshot, rules), rules),
-      simulation: tab === 'autonomy' ? null : result,
+      simulation: ['autonomy', 'operations'].includes(tab) ? null : result,
     }),
   csv: () =>
     download(
@@ -540,7 +561,7 @@ const actions = {
   guide: () =>
     modal(
       'Explore OutcomeOps',
-      `<p>One question drives this sandbox. When an agent reports success, does the ledger agree?</p><h3>1. Find a hidden failure</h3><p>In Mapping regression, compare both lines after the 10:00 deployment. Open a recent failure and check the API receipt and final ledger entry.</p><h3>2. Rehearse a change</h3><p>Select Simulate fix. Adjust coverage and compare projected outcomes. This is an offline estimate, not a deployment.</p><h3>3. Review the decision</h3><p>Check cost per verified operation and autonomy criteria. Change the scenario to exercise Kafka lag or Kubernetes memory pressure.</p><p>All demo records are synthetic. The console uses deterministic rules and makes no external model calls.</p>${btn('Explore hidden failures', 'hidden', 'primary')}`,
+      `<p>One question drives this sandbox. When an agent reports success, does the ledger agree?</p><h3>1. Find a hidden failure</h3><p>In Mapping regression, compare both lines after the 10:00 deployment. Open a recent failure and check the API receipt and final ledger entry.</p><h3>2. Rehearse a change</h3><p>Select Simulate fix. Adjust coverage and compare projected outcomes. This is an offline estimate, not a deployment.</p><h3>3. Review the decision</h3><p>Check cost per verified operation and autonomy criteria. Change the scenario to exercise Kafka lag or Kubernetes memory pressure.</p><p>All built-in demo records are synthetic. Operations provides a recovery rehearsal and benchmark. Model calls require a configured local server.</p>${btn('Explore hidden failures', 'hidden', 'primary')}`,
     ),
   settings,
   reset: () => {
@@ -584,7 +605,8 @@ document.addEventListener('click', (e) => {
     actions[action](key)
   }
 })
-function load(data, name) {
+function load(data, name, config) {
+  if (config) rules = policy(config)
   snapshot = data
   source = name
   workflow = 'All workflows'

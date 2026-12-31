@@ -41,8 +41,8 @@ export function group(rows, key) {
   return groups
 }
 
-// Final snapshot at 23:59 UTC. Do not count unresolved operations as verified.
-export function verdict(run, entries, grace) {
+// Default to 23:59 UTC for closed snapshots. Do not count unresolved operations as verified.
+export function verdict(run, entries, grace, asOf = 1439) {
   const posted = entries.filter((e) => e.status === 'posted')
   if (posted.length > 1) return 'Duplicate'
   if (posted.some((e) => e.account !== run.account || e.cents !== run.cents))
@@ -50,7 +50,7 @@ export function verdict(run, entries, grace) {
   if (posted.length && entries.length > 1) return 'Conflict'
   if (posted.length) return 'Verified'
   if (entries.some((e) => e.status === 'pending') || !entries.length) {
-    if (1439 - run.minute < grace) return 'Pending'
+    if (asOf - run.minute < grace) return 'Pending'
     return entries.length ? 'Overdue' : 'Missing'
   }
   return 'Rejected'
@@ -67,7 +67,7 @@ export function verify(snapshot, settings = {}) {
         ...run,
         entries,
         signals: logs.get(run.id) || [],
-        status: verdict(run, entries, grace),
+        status: verdict(run, entries, grace, snapshot.asOf),
       }
     })
     .sort((a, b) => a.minute - b.minute)
@@ -83,7 +83,10 @@ export function metrics(rows, settings = {}) {
   const verified = sum(rows, (r) => +(r.status === 'Verified')),
     pending = sum(rows, (r) => +(r.status === 'Pending'))
   const errors = n - verified - pending
-  const inference = (sum(rows, (r) => r.tokens) * p.perMillion) / 1e6,
+  const inference = sum(
+      rows,
+      (r) => r.providerUsd ?? (r.tokens * p.perMillion) / 1e6,
+    ),
     tools = sum(rows, (r) => r.attempts) * p.request
   const reviews = errors * p.review,
     cost = inference + tools + reviews

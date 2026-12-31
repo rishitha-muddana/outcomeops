@@ -2,7 +2,7 @@
 
 **An agent says the transfer went through. Does the ledger agree?**
 
-[Open the interactive sandbox](https://rishitha-muddana.github.io/outcomeops/) · [Product proposal](design/PRODUCT_PROPOSAL.md) · [Architecture](design/ARCHITECTURE.md) · [Benchmark](design/BENCHMARKS.md)
+[Open the interactive sandbox](https://rishitha-muddana.github.io/outcomeops/) · [Local runtime](design/RUNTIME.md) · [Product proposal](design/PRODUCT_PROPOSAL.md) · [Architecture](design/ARCHITECTURE.md) · [Benchmark](design/BENCHMARKS.md)
 
 OutcomeOps reconciles agent traces, API receipts and downstream records by operation ID. It flags silent failures, groups diagnostic evidence and estimates how a proposed change could affect successful outcomes and review costs.
 
@@ -18,16 +18,23 @@ OutcomeOps reconciles agent traces, API receipts and downstream records by opera
 
 Switch to **Consumer backlog**, **Pod memory pressure**, or **Control day** to investigate different conditions. Select **Demo data** to download a snapshot or import de-identified JSON. The browser processes data in memory.
 
+## Operations
+
+Open **Operations** to review a proposed repair, approve an isolated rehearsal and inspect the verified changes. The regression benchmark exercises 48,000 synthetic operations in the browser.
+
+The optional local runtime adds a SQLite archive, Kafka ingestion, PostgreSQL reconciliation, a deployment monitor, guarded replica changes, provider cost tracking and model-assisted diagnosis. The [runtime guide](design/RUNTIME.md) describes the data boundaries and how to reproduce the service tests.
+
 ## Run locally
 
-Use Node.js 22.16+ or 24. No npm packages, database, credentials or model provider are needed for the core project.
+Use Node.js 22.16+ or 24. The public sandbox needs no credentials. The local runtime creates SQLite storage on first start.
 
 ```sh
+npm ci --ignore-scripts
 npm test
 npm start
 ```
 
-Visit [localhost:8080](http://127.0.0.1:8080/). The server binds to loopback. GitHub Pages serves the same console directly from `main /docs`. The local REST API and optional MCP tools run separately.
+Visit [localhost:8080](http://127.0.0.1:8080/). The server binds to loopback. Run it only on a trusted, single-user workstation. GitHub Pages serves the same console directly from `main /docs`. The local REST API and optional MCP tools run separately.
 
 ```sh
 node scripts/report.js
@@ -39,6 +46,6 @@ See [snapshot format and integration instructions](design/INTEGRATIONS.md) to co
 
 ## Scope
 
-All bundled events and banking data are synthetic. Diagnostic hypotheses come from explicit rules. Simulations change a copy of historical evidence and estimate an upper bound under selected assumptions. They cannot authorize payments, contact a bank, modify a cluster or certify an agent for deployment. No employment data or private APIs are used.
+All built-in banking data is synthetic. The public console never contacts a cluster or model. Its replays estimate recoverable cases from recorded signals using explicit rules. In the local runtime, optional models offer advice and report exact-code scores. Only the separate, explicitly enabled deployment control can modify a configured Kubernetes deployment after a human confirms the specific change. No component executes payments.
 
 Built by [Rishitha Muddana](https://github.com/rishitha-muddana). Inter is distributed under its [SIL Open Font License](docs/assets/Inter-LICENSE.txt).

@@ -1,4 +1,4 @@
-// Local, stateless HTTP adapter. The Pages client runs the same engine in the browser.
+// Loopback API and public console share the same analysis engine.
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
@@ -14,7 +14,7 @@ const types = {
   woff2: 'font/woff2',
   txt: 'text/plain',
 }
-export function server() {
+export function server(control) {
   return createServer(async (req, res) => {
     const send = (code, body, type = 'application/json') => {
       res.writeHead(code, {
@@ -29,6 +29,40 @@ export function server() {
     try {
       const url = new URL(req.url, 'http://localhost')
       const route = url.pathname
+      if (
+        control &&
+        !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host || '')
+      )
+        return send(403, { error: 'Loopback only' })
+      if (route === '/api/control' && control && req.method === 'POST') {
+        if (
+          req.headers['x-outcomeops-session'] !== control.key ||
+          req.headers['content-type'] !== 'application/json' ||
+          (req.headers.origin &&
+            req.headers.origin !== 'http://' + req.headers.host)
+        )
+          return send(403, { error: 'Invalid local session' })
+        let size = 0
+        const chunks = []
+        for await (const chunk of req) {
+          size += chunk.length
+          if (size > limit + 65536)
+            return send(413, { error: 'Request too large' })
+          chunks.push(chunk)
+        }
+        try {
+          const input = JSON.parse(Buffer.concat(chunks).toString())
+          const result = await control.dispatch(input)
+          if (input.action === 'admission' && !result.allowed)
+            return send(403, result)
+          return send(200, result)
+        } catch {
+          return send(400, {
+            error:
+              'Request failed. Check input, service configuration and approval state.',
+          })
+        }
+      }
       if (req.method === 'GET' && route === '/api/sample') {
         const key = url.searchParams.get('scenario') ?? 'release'
         if (!Object.hasOwn(scenarios, key))
@@ -74,6 +108,18 @@ export function server() {
         /^\/(?:lib\/|assets\/)?[\w-]+\.\w+$/.test(file)
       ) {
         const buffer = await readFile(new URL('./docs' + file, import.meta.url))
+        if (control && file === '/index.html') {
+          return send(
+            200,
+            buffer
+              .toString()
+              .replace(
+                '<head>',
+                '<head><meta name="outcomeops" content="' + control.key + '">',
+              ),
+            type,
+          )
+        }
         return send(200, buffer, type)
       }
       send(404, { error: 'Not found' })
@@ -90,7 +136,18 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   const port = Number(process.env.PORT || 8080)
-  server().listen(port, '127.0.0.1', () =>
-    console.log('Open http://127.0.0.1:' + port),
-  )
+  const { runtime } = await import('./runtime/control.js')
+  const control = runtime()
+  const app = server(control)
+  app.listen(port, '127.0.0.1', () => {
+    control.start()
+    console.log('Open http://127.0.0.1:' + port)
+  })
+  const stop = () =>
+    app.close(async () => {
+      await control.close()
+      process.exit(0)
+    })
+  process.once('SIGINT', stop)
+  process.once('SIGTERM', stop)
 }

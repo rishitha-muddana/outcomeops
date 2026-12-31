@@ -5,3 +5,4 @@ data/
 *.log
 *.local.json
 .DS_Store
+!.env.example

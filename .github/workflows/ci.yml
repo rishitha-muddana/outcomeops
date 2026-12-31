@@ -5,13 +5,15 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - run: npm ci --ignore-scripts
       - run: npm test
+      - run: npm run benchmark
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -26,3 +28,28 @@ jobs:
           trap 'kill $!' EXIT
           curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:8080/outcomeops/ > /dev/null
           python tests/browser.py http://127.0.0.1:8080/outcomeops/
+
+      - name: Exercise local console and SQLite archive
+        run: |
+          OUTCOMEOPS_DB=:memory: PORT=8090 node server.js &
+          trap 'kill $!' EXIT
+          curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:8090/ > /dev/null
+          python tests/browser.py http://127.0.0.1:8090/
+  connectors:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - name: Check Kafka delivery and PostgreSQL settlement
+        run: |
+          docker compose -f deploy/compose.yml up -d
+          trap 'docker compose -f deploy/compose.yml down' EXIT
+          for attempt in {1..30}; do
+            if docker compose -f deploy/compose.yml exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:9092 --list >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          npm run test:services

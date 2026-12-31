@@ -1,0 +1,30 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: outcomeops
+  namespace: sandbox
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: outcomeops-reader
+  namespace: sandbox
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["worker"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: outcomeops-reader
+  namespace: sandbox
+subjects:
+  - kind: ServiceAccount
+    name: outcomeops
+    namespace: sandbox
+roleRef:
+  kind: Role
+  name: outcomeops-reader
+  apiGroup: rbac.authorization.k8s.io

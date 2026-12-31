@@ -38,12 +38,31 @@ Each signal is matched to an operation and compatible verdict. Missing or compet
 
 ## Trade-offs
 
-- Snapshots are auditable and reproducible. The current one-day model cannot follow weekend settlement or corrections across days. A live connector would need checkpoints, late-event handling, reversals and tenant isolation.
+- Snapshots are auditable and reproducible. The Kafka consumer uses committed offsets and the store accepts late corrections for an existing day. The one-day model cannot follow weekend settlement, reversals or corrections across days.
 - A read-only statement uses a zero-value completion receipt. Real financial systems can legitimately post multiple accounting legs. Map them to one authoritative result before ingestion.
 - Replays model proposed repairs. They preserve pending cases and policy denials. They do not predict regressions on new data. Coverage is a deterministic hash bucket, so the realized share can vary.
 - Autonomy review uses the lower endpoint of a 95% Wilson interval, a minimum sample and a hard stop for critical exceptions. Correlated incidents weaken independence assumptions. No access control is changed.
-- Local stateless processing avoids storing uploaded records. Do not expose the unauthenticated development server to a network.
+- The static console keeps imported records in memory. It saves a short, aggregate rehearsal history in browser storage. The local server persists ingested records, saved snapshots and audit history in SQLite. Keep the server on a trusted loopback interface.
+
+## Local runtime
+
+```mermaid
+flowchart TD
+  K[Kafka] --> S[SQLite event store]
+  P[PostgreSQL view] --> S
+  S --> R[Reconciliation]
+  R --> G[Admission check]
+  R --> A[Advisory diagnosis]
+  A --> T[TrueForge or model endpoint]
+  R --> D[Local console]
+  D --> H[Human confirmation]
+  H --> C[Versioned replica change]
+  C --> V[Readiness or rollback]
+  V --> S
+```
+
+The same Node process serves loopback requests and refreshes connector status. No credentials enter the static client. The optional model path filters evidence before constructing the prompt. Its output cannot grant admission or issue cluster commands.
 
 ## Next validation steps
 
-Connect an authorized read-only export of trace IDs and finalized transactions. Benchmark triage with and without the tool. Add multi-day windows and configurable posting contracts before evaluating a live shadow deployment.
+Benchmark triage with and without the tool on independently labeled incidents. Add settlement windows spanning multiple days and separate posting contracts for different payment types before a live customer pilot.

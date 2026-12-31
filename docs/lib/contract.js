@@ -31,6 +31,8 @@ export function validate(data) {
     data.runs.length > 0 && data.runs.length <= 10000,
     'Provide between 1 and 10,000 runs.',
   )
+  check(data.asOf === undefined || int(data.asOf), 'Invalid UTC cutoff')
+  const cutoff = data.asOf ?? 1439
   const runs = new Map(),
     refs = new Set()
   for (const [i, r] of data.runs.entries()) {
@@ -39,6 +41,11 @@ export function validate(data) {
         str(r.id) &&
         !runs.has(r.id) &&
         int(r.minute) &&
+        r.minute <= cutoff &&
+        (r.providerUsd === undefined ||
+          (Number.isFinite(r.providerUsd) &&
+            r.providerUsd >= 0 &&
+            r.providerUsd <= 1000000)) &&
         workflows.includes(r.workflow) &&
         str(r.version) &&
         str(r.account) &&
@@ -53,7 +60,11 @@ export function validate(data) {
     runs.set(r.id, r)
   }
   const linked = (x) =>
-    x && runs.has(x.id) && int(x.minute) && x.minute >= runs.get(x.id).minute
+    x &&
+    runs.has(x.id) &&
+    int(x.minute) &&
+    x.minute <= cutoff &&
+    x.minute >= runs.get(x.id).minute
   for (const [i, e] of data.ledger.entries()) {
     check(
       linked(e) &&
