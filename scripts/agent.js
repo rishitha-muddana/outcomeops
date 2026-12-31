@@ -2,7 +2,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { trial, plan, loopSolver, asEvents } from '../lab/trial.js'
-import { modelBrain } from '../lab/loop.js'
+import { modelBrain, isLocal } from '../lab/loop.js'
 import { scriptedBrain } from '../lab/scripted.js'
 import { report } from '../docs/lib/engine.js'
 
@@ -55,11 +55,14 @@ try {
       count +
         ' requests, at most ' +
         count * 8 +
-        ' model calls. Your provider may charge for them.',
+        ' model calls. ' +
+        (!values.trueforge && isLocal(env.MODEL_BASE_URL)
+          ? 'The model runs on this computer, so there is no charge. This can take a while.'
+          : 'Your provider may charge for them.'),
     )
   // Yesterday is closed, so a missing record is final and not merely early.
   const date = new Date(Date.now() - 86400000).toISOString().slice(0, 10)
-  const { snapshot, results } = await trial(solver.solve, {
+  const { snapshot, results, stopped } = await trial(solver.solve, {
     repeat,
     seed,
     date,
@@ -78,6 +81,16 @@ try {
       Cause: r.cause,
     })),
   )
+  if (stopped)
+    console.log(
+      'Stopped after ' +
+        results.length +
+        ' of ' +
+        count +
+        '. ' +
+        stopped +
+        '\n',
+    )
   const m = report(snapshot).metrics
   console.log(
     [
@@ -89,14 +102,23 @@ try {
   )
   const odd = results.filter((r) => r.agentError)
   if (odd.length) {
-    console.log('\nThe agent itself did something unexpected in:')
+    console.log('\nThe agent itself went wrong in ' + odd.length + ':')
     for (const r of odd)
-      console.log('- ' + r.id + ' · ' + r.request + ' → ' + r.outcome)
+      console.log(
+        '- ' +
+          r.request +
+          ' It sent ' +
+          (r.sent.map((s) => s.account + ' ' + s.amount_cents).join(', ') ||
+            'nothing') +
+          ' (cents). ' +
+          r.outcome,
+      )
   }
   mkdirSync('data', { recursive: true })
   writeFileSync('data/agent-run.json', JSON.stringify(snapshot, null, 2))
+  writeFileSync('data/agent-details.json', JSON.stringify(results, null, 2))
   console.log(
-    '\nSaved data/agent-run.json. Import it from the Demo data menu to inspect each case.',
+    '\nSaved data/agent-run.json. Import it from the Demo data menu to inspect each case.\nThe exact words and amounts the agent used are in data/agent-details.json.',
   )
   if (values.save) {
     const { store } = await import('../runtime/store.js')
