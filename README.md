@@ -60,11 +60,10 @@ flowchart LR
     A[What the agent said] --> D{Compare by operation ID}
     B[What the records show] --> D
     C[Your rules for done] --> D
+    D --> G[Failed or reported wrongly]
     D --> E[Verified]
     D --> F[Still waiting]
-    D --> G[Failed or reported wrongly]
-    G --> H[Find the cause]
-    H --> I[Test a fix on a copy]
+    G --> H[Find the cause and test a fix]
 ```
 
 1. **Collect.** Each request has an operation ID that links the agent's report, the final record and any error signals.
