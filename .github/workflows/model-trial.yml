@@ -1,0 +1,49 @@
+# Runs the agent trial with free local models on a GitHub runner. No API key is used.
+name: Model trial
+on:
+  push:
+    branches: [model-trial]
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ['llama3.2:3b', 'qwen3:4b-instruct']
+    env:
+      MODEL_BASE_URL: http://127.0.0.1:11434/v1
+      MODEL_NAME: ${{ matrix.model }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - name: Start the model
+        run: |
+          docker run -d --name ollama -p 127.0.0.1:11434:11434 ollama/ollama
+          curl --retry 20 --retry-delay 2 --retry-all-errors -fsS http://127.0.0.1:11434/api/version
+          docker exec ollama ollama pull "$MODEL_NAME"
+      - name: Run 48 requests at the pretend bank
+        run: node scripts/agent.js --repeat 3 2>&1 | tee trial.txt
+      - name: Publish the results
+        if: always()
+        run: |
+          {
+            echo "## $MODEL_NAME"
+            echo '```'
+            cat trial.txt
+            echo '```'
+            echo '```'
+            node -e "
+              const { readFileSync, existsSync } = require('node:fs')
+              const file = 'data/agent-details.json'
+              if (existsSync(file))
+                for (const r of JSON.parse(readFileSync(file, 'utf8')))
+                  console.log(JSON.stringify([r.id.split('-').at(-1), r.fault, r.said, r.outcome, r.alert, r.agentError, r.request, r.sent, r.message]))
+            "
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
