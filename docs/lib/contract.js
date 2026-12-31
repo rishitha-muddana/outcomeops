@@ -16,6 +16,7 @@ export function validate(data) {
   const int = (n, max = 1439) => Number.isSafeInteger(n) && n >= 0 && n <= max
   check(
     data?.schema === 1 &&
+      typeof data.date === 'string' &&
       /^\d{4}-\d\d-\d\d$/.test(data.date) &&
       Number.isFinite(Date.parse(data.date)) &&
       new Date(data.date).toISOString().startsWith(data.date + 'T'),
@@ -68,6 +69,7 @@ export function validate(data) {
   for (const [i, s] of data.signals.entries()) {
     check(
       linked(s) &&
+        str(s.source) &&
         Object.hasOwn(codes, s.source) &&
         codes[s.source].includes(s.code),
       'Invalid diagnostic signal at index ' + i,

@@ -9,6 +9,8 @@ export const defaults = Object.freeze({
   threshold: 97,
 })
 export function policy(input = {}) {
+  if (!input || typeof input !== 'object' || Array.isArray(input))
+    throw Error('Expected a settings object')
   const ranges = {
     grace: [0, 1440],
     perMillion: [0, 10000],
@@ -209,7 +211,12 @@ export function replay(rows, selected, coverage = 100) {
     throw Error('Invalid replay settings')
   const keys = new Set(selected)
   return rows.map((r) => {
-    if (!failed(r) || !keys.size) return r
+    if (
+      !failed(r) ||
+      !keys.size ||
+      r.signals.some((s) => s.code === 'POLICY_DECLINE')
+    )
+      return r
     const cause = diagnose(r)
     if (!keys.has(cause)) return r
     let hash = 0
@@ -221,12 +228,7 @@ export function replay(rows, selected, coverage = 100) {
     else if (cause === 'MAPPING_ERROR')
       entries = r.entries.map((e) => ({ ...e, cents: r.cents }))
     else {
-      if (
-        !r.accepted ||
-        r.entries.length > 1 ||
-        r.signals.some((s) => s.code === 'POLICY_DECLINE')
-      )
-        return r
+      if (!r.accepted || r.entries.length > 1) return r
       entries = [
         {
           id: r.id,

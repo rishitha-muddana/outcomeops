@@ -104,6 +104,7 @@ function go(name) {
   else location.hash = name
 }
 function render() {
+  observer?.disconnect()
   const route = location.hash.slice(1)
   tab = Object.hasOwn(tabs, route) ? route : 'overview'
   $('#nav').innerHTML = Object.entries(tabs)
@@ -338,7 +339,7 @@ function simulation() {
    })
    .join('')}
  <label class="slider">Assumed coverage <b id="level">${coverage}%</b><input aria-label="Assumed coverage" type="range" id="coverage" min="0" max="100" step="5" value="${coverage}"></label>
- ${btn(icon('run') + ' Run comparison', 'run', 'primary full')}</section><div><section class="card" id="comparison"></section>
+ ${btn(icon('run') + ' Run comparison', 'run', 'primary full')}</section><div><section class="card" aria-live="polite" id="comparison"></section>
  <p class="note">This estimates the effect of selected rules on recorded cases. Coverage selects a stable subset by operation ID. No model is called, review savings are estimates, and pending records stay pending.</p></div></div>`
 }
 function comparison() {
@@ -485,6 +486,7 @@ function simulate() {
       .filter((r, i) => r.status !== rows[i].status)
       .map((r) => r.id),
   }
+  if (tab !== 'simulate') return
   comparison()
   toast('Comparison complete')
   if (innerWidth < 800) $('#comparison').scrollIntoView({ block: 'center' })

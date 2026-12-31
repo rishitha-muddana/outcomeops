@@ -1,0 +1,49 @@
+# Architecture and decisions
+
+One pure JavaScript engine runs in the browser and Node. A snapshot contains separate collections so that an agent report never becomes evidence of a completed posting by itself.
+
+```mermaid
+flowchart TD
+  A[Agent traces] --> J[Operation ID join]
+  B[Ledger snapshot] --> J
+  C[Operational signals] --> J
+  J --> V[Verification]
+  V --> I[Incident grouping]
+  I --> S[Offline simulation]
+  V --> E[Cost accounting]
+  V --> R[Autonomy review]
+  S --> E
+```
+
+| Component | Responsibility |
+| --- | --- |
+| docs/lib/contract.js | Enforce schema, linked IDs, record uniqueness and data bounds |
+| docs/lib/sample.js | Generate repeatable workflow traffic and four incident scenarios |
+| docs/lib/engine.js | Verify records, rank signal groups, replay changes, price outcomes and assess readiness |
+| docs/app.js and docs/lib/visuals.js | Render the console, details, chart and exports |
+| server.js and scripts/report.js | Expose the engine through local HTTP and batch interfaces |
+| integrations | Expose three read-only tools over MCP stdio |
+
+## Verification order
+
+1. Multiple posted records are duplicates under this single-posting contract.
+2. A posted amount or destination discrepancy is a mismatch. A matching posting alongside another state is a conflict.
+3. One matching posting is verified even if the agent timed out.
+4. Missing and pending records remain pending for the grace window after the request. At its boundary they become missing or overdue.
+5. Only rejected records means rejected.
+
+Hidden failures are reported successes with a final exception. Pending cases and reverse discrepancies explain why subtracting two percentage displays can give a different number.
+
+Each signal is matched to an operation and compatible verdict. Missing or competing explanations require investigation. The interface shows version counts, not proof of causation. Joining and scanning the collections are linear in record count. Sorting runs adds O(n log n) time.
+
+## Trade-offs
+
+- Snapshots are auditable and reproducible. The current one-day model cannot follow weekend settlement or corrections across days. A live connector would need checkpoints, late-event handling, reversals and tenant isolation.
+- A read-only statement uses a zero-value completion receipt. Real financial systems can legitimately post multiple accounting legs. Map them to one authoritative result before ingestion.
+- Replays model proposed repairs. They preserve pending cases and policy denials. They do not predict regressions on new data. Coverage is a deterministic hash bucket, so the realized share can vary.
+- Autonomy review uses the lower endpoint of a 95% Wilson interval, a minimum sample and a hard stop for critical exceptions. Correlated incidents weaken independence assumptions. No access control is changed.
+- Local stateless processing avoids storing uploaded records. Do not expose the unauthenticated development server to a network.
+
+## Next validation steps
+
+Connect an authorized read-only export of trace IDs and finalized transactions. Benchmark triage with and without the tool. Add multi-day windows and configurable posting contracts before evaluating a live shadow deployment.

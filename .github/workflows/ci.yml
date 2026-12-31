@@ -1,0 +1,28 @@
+name: Reliability checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm test
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r integrations/requirements.txt playwright
+      - run: python integrations/check_mcp.py
+      - run: python -m playwright install --with-deps chromium
+      - name: Exercise the static Pages build at a subpath
+        run: |
+          mkdir -p /tmp/preview/outcomeops
+          cp -r docs/. /tmp/preview/outcomeops/
+          python -m http.server 8080 --bind 127.0.0.1 -d /tmp/preview &
+          trap 'kill $!' EXIT
+          curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:8080/outcomeops/ > /dev/null
+          python tests/browser.py http://127.0.0.1:8080/outcomeops/
