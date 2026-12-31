@@ -1,109 +1,101 @@
 # OutcomeOps
 
-**An AI agent says the transfer went through. Does the bank’s ledger agree?**
+**An AI agent says the payment went through. Did it?**
 
-OutcomeOps checks whether an AI agent completed a customer’s request. It brings the agent’s report, the API response and the final business record together so engineers and operations teams can spot failures and test fixes.
+[![Reliability checks](https://github.com/rishitha-muddana/outcomeops/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rishitha-muddana/outcomeops/actions/workflows/ci.yml)
 
-[**Open the interactive demo**](https://rishitha-muddana.github.io/outcomeops/) · [TrueFoundry proposal](#the-product-idea-for-truefoundry) · [Architecture](#how-it-works) · [Run locally](#run-locally)
+AI agents can send payments, issue refunds and book shipments. They also report on their own work, and those reports can be wrong. OutcomeOps compares what an agent **said** with what the business's own records **show**, then helps you find the cause and test a fix.
 
-## A transfer that looked successful
+**[Open the live demo](https://rishitha-muddana.github.io/outcomeops/)** (nothing to install, no sign-in) · [Run it yourself](#run-it-yourself) · [How it works](#how-it-works) · [Limits](#limits-and-next-steps)
 
-In the banking demo, the payments API accepted a **$569.03** transfer at 23:58 UTC. The agent reported success. One minute later, the bank’s ledger rejected the transfer. The adapter that translated the request had dropped the destination account field.
+[![OutcomeOps dashboard. The agent reports 99.0% success, the ledger confirms 87.2%, and 282 failures are hidden.](design/overview.png)](https://rishitha-muddana.github.io/outcomeops/)
 
-OutcomeOps calls this a **hidden failure**. A customer relying on the agent’s reply could believe the money had moved.
+*In this sample day of 2,400 synthetic operations, the agent reported 99.0% success. The bank's ledger confirmed only 87.2%.*
 
-It also catches the reverse. In the **Lost responses** scenario the bank posts the money, but the reply never reaches the agent. The agent says the transfer failed, and a retry would pay twice. OutcomeOps finds **179** of these **unreported successes** and warns against retrying.
+## The problem
 
-In the demo’s 2,400 synthetic operations, the agent reported **99.0% success**. The ledger verified **87.2%**. OutcomeOps found **282 hidden failures** and kept two pending operations separate.
+A customer asks an agent to send **$569.03**. The payments API accepts the request, so the agent replies "done". One minute later the bank's ledger rejects the transfer, because a software update dropped the destination account. Nobody is told.
 
-[![OutcomeOps dashboard showing the gap between reported and verified success after the v2.4 rollout, with transfer OP-86398 marked rejected](design/overview.png)](https://rishitha-muddana.github.io/outcomeops/)
+An agent's report can be wrong in two directions, and OutcomeOps looks for both.
 
-## The product idea for TrueFoundry
+| The agent said | What really happened | OutcomeOps calls it | Why it matters |
+| --- | --- | --- | --- |
+| "Done" | It failed, or was done wrongly | **Hidden failure** | The customer believes the money moved |
+| "Failed" | It was completed | **Unreported success** | Trying again could pay twice |
 
-My proposal for TrueFoundry is to show **the verified business outcome alongside each agent trace**. A trace shows the steps an agent took. I built OutcomeOps to explore how an engineer could open that same run and see the evidence of what happened in the customer’s system.
+Logs and API responses often miss both, because they show what the agent did and not how it ended. The answer is in the **system of record**: the ledger for a bank, or the carrier's scans for a shipper.
 
-Each team defines which record proves completion, how to match it to a run and how long to wait. The bank requires exactly one posting for the requested amount and destination. The **Shipping labels** scenario uses different rules and checks for a carrier pickup after an agent creates a label. Edit the rules under **Verification** or keep them in [a file](examples/shipping-rules.json).
+## What it does
 
-This independent prototype reads TrueForge session traces and can ask TrueForge for diagnostic advice. The [product proposal](design/PRODUCT_PROPOSAL.md) explains how I would test the idea with a customer in a read-only pilot.
-
-## Investigate the incident in 90 seconds
-
-Open the [demo](https://rishitha-muddana.github.io/outcomeops/) with **Mapping regression** and **All workflows** selected. No sign-in or API key is required.
-
-1. In **Overview**, open `OP-86398` under **Recent hidden failures**. Compare the agent report, API receipt and ledger verdict. Look for the adapter error `FIELD_MISSING`, then close the details.
-2. In **Investigation**, find **Missing account field**. All 179 matching rejections occurred on version 2.4. Start by checking how that release handled the destination field.
-3. Choose **Test fix** on that row. In **Simulation**, keep **Validate destination** at 100% assumed coverage and select **Run comparison**. At 100% the replay recovers 179 cases. Try 50% and the same sample recovers 89.
-
-| Metric | Original sample | Replay at 100% coverage |
-| --- | ---: | ---: |
-| Verified operations | 2,092 | 2,271 |
-| Verified success rate | 87.2% | 94.6% |
-| Hidden failures | 282 | 103 |
-| Estimated cost per verified outcome | $0.231 | $0.094 |
-
-At full coverage, the replay assumes all 179 affected requests would have succeeded with the destination preserved. The estimated **$268.50** in savings comes entirely from avoiding 179 manual reviews at 1.50 USD each. Set the review price to zero in **Settings** and run the comparison again to see the savings disappear. No payment is sent or retried.
-
-## Five ways to evaluate a workflow
-
-| Question | Where to look | How it works |
+| Question | Tab in the demo | What you get |
 | --- | --- | --- |
-| Did the request complete? | [Verification](https://rishitha-muddana.github.io/outcomeops/#verify) | Checks the operation ID, matching fields and record count set by each workflow’s rule. Missing records stay pending for 30 minutes by default. |
-| Where should I investigate? | [Investigation](https://rishitha-muddana.github.io/outcomeops/#investigate) | Groups failures by compatible signals and software version. Competing explanations go to manual review. |
-| Would a change help? | [Simulation](https://rishitha-muddana.github.io/outcomeops/#simulate) | Replays five possible fixes on a copy of the records. Pending cases and policy denials stay unchanged. |
-| What does a completed task cost? | [Costs](https://rishitha-muddana.github.io/outcomeops/#cost) | Divides total model, API and manual review costs by verified outcomes. Exceptions and unreported successes each need a review. Failed attempts count toward total cost. |
-| Which workflows need human approval? | [Autonomy](https://rishitha-muddana.github.io/outcomeops/#autonomy) | Checks sample size, confidence and critical errors. Transfers and refunds always require approval. Other workflows require it unless their rule says otherwise. |
+| Did the work really get done? | [Verification](https://rishitha-muddana.github.io/outcomeops/#verify) | A verdict for every operation, with the evidence behind it |
+| Why did it fail? | [Investigation](https://rishitha-muddana.github.io/outcomeops/#investigate) | Failures grouped by likely cause and software version |
+| Would a fix help? | [Simulation](https://rishitha-muddana.github.io/outcomeops/#simulate) | A replay on a copy of the data. No payment is sent or retried |
+| What does finished work cost? | [Costs](https://rishitha-muddana.github.io/outcomeops/#cost) | Cost per verified outcome, including failed attempts and human review |
+| Can the agent work unsupervised? | [Autonomy](https://rishitha-muddana.github.io/outcomeops/#autonomy) | A recommendation for each workflow. Transfers and refunds always need human approval |
+| How do I respond safely? | [Operations](https://rishitha-muddana.github.io/outcomeops/#operations) | Rehearse an approved fix and test how reliable the checks are |
 
-Switch the scenario to **Consumer backlog**, **Pod memory pressure**, **Lost responses**, **Shipping labels** or **Control day** to compare different failure patterns.
+## Try it in two minutes
 
-In [**Operations**](https://rishitha-muddana.github.io/outcomeops/#operations), review a proposed fix, approve a rehearsal and inspect the result. You can also run the regression benchmark, test the checks on messy evidence or compare a recorded TrueForge response with the evidence.
+Open the [demo](https://rishitha-muddana.github.io/outcomeops/) and follow one failed payment from start to finish.
 
-## Test it with a real agent
+1. **See the failure.** Under **Recent hidden failures**, open `OP-86398`. The agent reported success, but the ledger verdict is **Rejected**. The signal `FIELD_MISSING` points to the cause.
+2. **Find the pattern.** Close it and open **Investigation**. The same problem caused 179 failures, all on version 2.4.
+3. **Test a fix.** Choose **Test fix** on **Missing account field**, then **Run comparison**. Hidden failures drop from 282 to 103.
+4. **See the opposite problem.** Return to **Overview** and change the scenario to **Lost responses**. The bank completed 179 transfers that the agent reported as failed.
+5. **See another business.** Change the scenario to **Shipping labels**. A shipment only counts as done when the carrier scans the parcel.
 
-An agent receives requests such as “Please send $569.03 to account A-7421” and carries them out against a pretend bank. The bank breaks in eight ways, such as dropping a field, posting twice or losing the reply. OutcomeOps compares the agent’s trace and the bank’s ledger with the original request, so it also catches mistakes the agent makes by itself.
+<details>
+<summary>What the fix comparison assumes</summary>
 
-```sh
-npm run agent -- --scripted   # free, fixed rules, no AI model
-npm run setup                 # choose a model and enter your key
-npm run agent                 # 16 requests, at most 128 model calls
-```
+The replay assumes all 179 affected requests would have succeeded with the destination account preserved. The estimated cost per verified outcome falls from $0.231 to $0.094. That saving comes entirely from avoiding 179 manual reviews at an assumed $1.50 each. Set the review price to zero in **Settings** to see it disappear.
 
-`npm run setup` hides the key as you type and stores it in `.env`, which Git ignores. Ollama works without a key. Add `--trueforge` to run the same requests through a TrueForge server and read its session traces. See the [runtime guide](design/RUNTIME.md#agent-trials).
+</details>
 
 ## How it works
 
-The browser and the local Node.js service share the same [verification engine](docs/lib/engine.js). The operation ID connects the request, the ledger entry and any diagnostic signals.
-
 ```mermaid
-flowchart TD
-    R[Success rules for each team] --> E
-    A[Agent trace and API receipt] --> D[Match by operation ID]
-    B[Bank ledger] --> D
-    C[Application and infrastructure signals] --> D
-    D --> E[Check the business outcome]
-    E --> F[Investigate exceptions]
-    E --> G[Calculate cost and review autonomy]
-    F --> H[Replay a proposed fix]
-    H --> I[Compare with the original results]
+flowchart LR
+    A[What the agent said] --> D{Compare by operation ID}
+    B[What the records show] --> D
+    C[Your rules for done] --> D
+    D --> E[Verified]
+    D --> F[Still waiting]
+    D --> G[Failed or reported wrongly]
+    G --> H[Find the cause]
+    H --> I[Test a fix on a copy]
 ```
 
-### Browser demo and local integrations
+1. **Collect.** Each request has an operation ID that links the agent's report, the final record and any error signals.
+2. **Compare.** A record must match the customer's **original request**, not what the agent typed. An agent that sends the wrong amount cannot agree with its own mistake.
+3. **Decide.** Fixed rules give the verdict. An AI model can suggest a cause, but it can never mark work as complete.
 
-The public demo runs in your browser with synthetic data. You can also import a de-identified JSON snapshot. The demo never connects to a live model, database or cluster.
+### Each team decides what "done" means
 
-The local service adds a REST API and a SQLite archive for ingested events, saved snapshots and review history. The following integrations are optional.
+Banking rules are built in. Other teams describe their own in a short file. This one says a shipment is done when the carrier picks up the right number of parcels for the right destination within four hours.
 
-| Integration | Purpose and safeguards |
-| --- | --- |
-| Kafka and PostgreSQL | Consume events and read settlement updates from a database view. SQLite tracks revisions so duplicate or older events cannot overwrite a settlement. |
-| TrueForge and model APIs | Request advice using a summary without account numbers, amounts or transaction IDs. An OpenAI-compatible endpoint also supports a six-case model comparison. |
-| Model Context Protocol (MCP) | A separate Python server exposes three read-only tools to summarize a snapshot, inspect an operation and simulate changes. |
-| Kubernetes | Monitor a deployment. After explicit human approval, add one replica. If it fails to become ready, roll back only when the deployment still matches the approved change. |
+```json
+{
+  "workflows": {
+    "Shipment": {
+      "system": "carrier",
+      "record": "Carrier scan",
+      "done": ["picked_up"],
+      "waiting": ["label_created"],
+      "failed": ["cancelled"],
+      "match": { "destination": "id", "parcels": "count" },
+      "grace": 240
+    }
+  }
+}
+```
 
-**Why keep verification separate from model advice?** In a local TrueForge test, the model mistook `FIELD_MISSING` for a field name. The rule correctly identified it as an error code pointing to the destination account. Model output cannot mark a transfer complete or authorize a deployment change.
+See the [full example](examples/shipping-rules.json) and the [rules guide](design/INTEGRATIONS.md#success-rules).
 
-## Run locally
+## Run it yourself
 
-Use Node.js 24. The default setup needs no service credentials.
+You need [Node.js](https://nodejs.org) 24 and Git. No accounts or keys are required.
 
 ```sh
 git clone https://github.com/rishitha-muddana/outcomeops.git
@@ -112,50 +104,105 @@ npm ci --ignore-scripts
 npm start
 ```
 
-Open [localhost:8080](http://127.0.0.1:8080/). To enable connectors, follow the [runtime guide](design/RUNTIME.md), configure a local `.env` from [.env.example](.env.example) and use `npm run local`.
+Then open [http://127.0.0.1:8080](http://127.0.0.1:8080).
 
-### Tests and benchmarks
+### Test a real AI agent
 
-Run these commands from the repository root in a second terminal.
+The project includes a pretend bank that breaks in eight ways, such as dropping a field, paying twice or losing its reply. An agent receives requests like "Please send $569.03 to account A-7421", and OutcomeOps checks what it did. No real money is involved.
+
+**Without a model.** This uses fixed rules in place of an AI, so you can see the report right away.
 
 ```sh
-npm test
-npm run benchmark
-npm run evaluate
-node scripts/report.js
+npm run agent -- --scripted
 ```
 
-The benchmark replays every repair rule across **72,000 synthetic operations** in six scenarios. It guards against code changes: no verified or pending verdict may change, and no policy denial may be overturned.
+**With a free model on your computer.** Install [Ollama](https://ollama.com/download), then run:
 
-The evaluation is the harder test. It removes, delays and reverses records and adds misleading signals, then scores OutcomeOps against an answer key it never sees.
+```sh
+ollama pull qwen3:4b
+npm run setup
+npm run agent
+```
 
-| Evidence | Hidden failures caught | Alarms that were real | Right cause | Wrong cause | Sent to a person |
+In setup, choose **1** for Ollama and enter `qwen3:4b`. No API key is needed.
+
+**With a hosted model.** Run `npm run setup` and choose OpenAI, Anthropic, OpenRouter or another compatible service. Your key stays hidden as you type and is saved in a file that Git ignores. The provider may charge you, so set a spending limit first. A run makes at most 128 model calls.
+
+### Connect real systems
+
+Everything here is optional and off by default. The [runtime guide](design/RUNTIME.md) covers setup.
+
+| Connection | What it is for |
+| --- | --- |
+| Kafka and PostgreSQL | Receive agent events and read final records. Repeated or outdated events cannot overwrite newer ones |
+| TrueForge | Check an agent's own session traces, or ask for advice on a failure |
+| Any OpenAI-compatible model | Ask for advice, using a summary without account numbers, amounts or IDs |
+| MCP | Let another AI assistant read the results through three read-only tools |
+| Kubernetes | Watch a deployment and, after a person approves, add one replica. If it never becomes ready, the change is rolled back unless someone has altered the deployment since |
+
+## How reliable is it?
+
+Clean demo data makes any checker look perfect. This test removes, delays and reverses records and adds misleading signals. It then scores OutcomeOps against an answer key it never sees.
+
+| Data quality | Hidden failures caught | Alarms that were real | Correct cause | Wrong cause | Left for a person |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Clean | 100.0% | 100.0% | 100.0% | 0.0% | 0.0% |
 | Light damage | 99.0% | 96.1% | 92.7% | 0.3% | 7.0% |
 | Moderate damage | 94.7% | 85.4% | 79.4% | 1.3% | 19.3% |
 | Heavy damage | 87.3% | 65.7% | 60.3% | 2.5% | 37.2% |
 
-Trusting the API receipt alone would catch about 5% of the same failures. The [damage rates](design/BENCHMARKS.md#messy-evidence) are my assumptions, so these figures show how the checks degrade and do not predict production results. The [GitHub Actions workflow](.github/workflows/ci.yml) also checks the browser interface, MCP tools, Kafka delivery and PostgreSQL settlement.
+Trusting the API response alone catches about 5% of the same failures. When the evidence conflicts, OutcomeOps usually asks for a person instead of guessing. The data is synthetic and I chose the [damage levels](design/BENCHMARKS.md#messy-evidence), so this shows how the checks hold up, not what to expect in production.
 
-<details>
-<summary>Generate and analyze a Kafka backlog example offline</summary>
+**First run with a real model.** Llama 3.2 (3B), running locally, sent the wrong amount in 4 of 16 payments. Once it sent $20.65 instead of $2,065.30. OutcomeOps marked none of the four as verified. This is one small run, not a benchmark. See the [details and what was left out](design/BENCHMARKS.md#agent-trials).
+
+Run the checks yourself:
 
 ```sh
-node scripts/report.js --sample queue > queue.local.json
-node scripts/report.js queue.local.json
+npm test              # automated tests
+npm run evaluate      # the reliability table above
+npm run benchmark     # replays every fix on 72,000 synthetic operations
 ```
 
-Import the same file through **Demo data** to inspect the results in the browser. See the [snapshot format and API examples](design/INTEGRATIONS.md).
+GitHub also tests the browser interface, MCP tools, Kafka and PostgreSQL on every change.
 
-</details>
+## Find your way around the code
 
-## Scope and next steps
+| Folder | What is inside |
+| --- | --- |
+| [`docs`](docs) | The dashboard. [`docs/lib`](docs/lib) holds the checking engine, shared by the browser and the server |
+| [`lab`](lab) | The pretend bank, the test agent and the trace reader |
+| [`runtime`](runtime) | Local storage, monitoring and the optional connections |
+| [`integrations`](integrations) | The read-only MCP tools |
+| [`examples`](examples) | Sample success rules |
+| [`scripts`](scripts) and [`tests`](tests) | Commands and automated tests |
+| [`design`](design) | Detailed documentation |
 
-The prototype analyzes one UTC day at a time and assumes a single final record per operation. A ledger record that matches no agent run is rejected as invalid input, not reported. Real deployments need rules for settlement across days, reversals and multiple accounting entries. The local service is for one operator on a trusted workstation. Live provider billing and recovery on Kubernetes worker nodes still need validation.
+New to the code? Start with [`docs/lib/rules.js`](docs/lib/rules.js), then [`docs/lib/engine.js`](docs/lib/engine.js).
 
-For a first pilot, I would run the checks alongside an operations team’s existing review process and compare missed failures, false alarms and time to diagnose each incident.
+## The product idea for TrueFoundry
 
-[Architecture decisions](design/ARCHITECTURE.md) · [Runtime setup](design/RUNTIME.md) · [API and MCP guide](design/INTEGRATIONS.md) · [Test results and limitations](design/BENCHMARKS.md)
+TrueFoundry makes TrueForge, which runs AI agents. Its traces show the steps an agent took. My proposal is to show **the verified business outcome next to each trace**, so an engineer can open a run and see what happened in the customer's own system.
 
-Built by [Rishitha Muddana](https://github.com/rishitha-muddana). Inter is distributed under the [SIL Open Font License](docs/assets/Inter-LICENSE.txt).
+I built OutcomeOps independently to explore that idea. The [product proposal](design/PRODUCT_PROPOSAL.md) explains how I would test it with a customer in a read-only pilot.
+
+## Limits and next steps
+
+OutcomeOps is a working prototype, not a production service.
+
+- It has only been tested with synthetic data, not a real company's records.
+- It checks one UTC day at a time, so a payment reversed the next day is missed.
+- It expects one final record per operation. Split payments and multi-step accounting need more rules.
+- A record that matches no agent request is rejected as invalid input, not reported.
+- The local server is built for one person on a trusted computer.
+- Kubernetes recovery and live billing still need testing on real infrastructure.
+
+The next step is a pilot alongside a team's existing review process, comparing missed failures, false alarms and time to find each cause.
+
+## Learn more
+
+- [Architecture](design/ARCHITECTURE.md): design decisions and safety boundaries
+- [Runtime guide](design/RUNTIME.md): connections, agent tests and settings
+- [Integration guide](design/INTEGRATIONS.md): data format, success rules, REST API and MCP
+- [Test results](design/BENCHMARKS.md): every measurement and its limits
+
+Built by [Rishitha Muddana](https://github.com/rishitha-muddana). The Inter font is used under the [SIL Open Font License](docs/assets/Inter-LICENSE.txt).
