@@ -21,6 +21,6 @@ TrueFoundry describes how [runtime events](https://www.truefoundry.com/blog/true
 
 **Questions for discovery.** Which system can declare settlement final? Can the same operation legitimately generate multiple entries? What delay is normal on weekends? Which fields can leave the customer boundary? What does a false alarm cost the reviewer?
 
-**Pilot evaluation.** Start in shadow mode with adjudicated cases. Measure hidden failure recall, false positives after the grace period, median analyst triage time, and total spend per confirmed settlement. Compare against the current review process on the same cases. Agree on acceptable error bounds before testing.
+**Pilot evaluation.** Start in shadow mode with adjudicated cases. Measure hidden failure recall, unreported successes, false positives after the grace period, median analyst triage time, and total spend per confirmed settlement. Compare against the current review process on the same cases. Agree on acceptable error bounds before testing.
 
-**Why this scope.** A reversible read-only integration lets the customer measure value before considering any automated action. A second workflow, such as order fulfillment, would test whether the connector and rule interface generalize.
+**Why this scope.** A reversible read-only integration lets the customer measure value before considering any automated action. The shipping scenario shows that the rule interface can describe a second workflow. It uses synthetic data, so a second real customer is still the true test.

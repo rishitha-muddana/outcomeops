@@ -1,4 +1,5 @@
 import { validate, workflows } from './contract.js'
+import { rulebook, repairs } from './rules.js'
 
 export const defaults = Object.freeze({
   grace: 30,
@@ -41,15 +42,20 @@ export function group(rows, key) {
   return groups
 }
 
+const builtin = rulebook()
+const bookOf = (row) => row?.book ?? builtin
+export const ruleOf = (row) => bookOf(row).workflows[row.workflow]
+
 // Default to 23:59 UTC for closed snapshots. Do not count unresolved operations as verified.
 export function verdict(run, entries, grace, asOf = 1439) {
-  const posted = entries.filter((e) => e.status === 'posted')
-  if (posted.length > 1) return 'Duplicate'
-  if (posted.some((e) => e.account !== run.account || e.cents !== run.cents))
+  const { done, waiting, match } = ruleOf(run)
+  const proof = entries.filter((e) => done.includes(e.status))
+  if (proof.length > 1) return 'Duplicate'
+  if (proof.some((e) => Object.keys(match).some((k) => e[k] !== run[k])))
     return 'Mismatch'
-  if (posted.length && entries.length > 1) return 'Conflict'
-  if (posted.length) return 'Verified'
-  if (entries.some((e) => e.status === 'pending') || !entries.length) {
+  if (proof.length && entries.length > 1) return 'Conflict'
+  if (proof.length) return 'Verified'
+  if (entries.some((e) => waiting.includes(e.status)) || !entries.length) {
     if (asOf - run.minute < grace) return 'Pending'
     return entries.length ? 'Overdue' : 'Missing'
   }
@@ -57,23 +63,36 @@ export function verdict(run, entries, grace, asOf = 1439) {
 }
 export function verify(snapshot, settings = {}) {
   const { grace } = policy(settings)
-  const { runs, ledger, signals } = validate(snapshot)
+  const book = rulebook(snapshot?.rules)
+  const { runs, ledger, signals } = validate(snapshot, book)
   const books = group(ledger, (x) => x.id),
     logs = group(signals, (x) => x.id)
   return runs
-    .map((run) => {
+    .map((source) => {
+      const run = { ...source, book }
       const entries = books.get(run.id) || []
       return {
         ...run,
         entries,
         signals: logs.get(run.id) || [],
-        status: verdict(run, entries, grace, snapshot.asOf),
+        // A workflow's own waiting time wins over the shared setting.
+        status: verdict(
+          run,
+          entries,
+          ruleOf(run).grace ?? grace,
+          snapshot.asOf,
+        ),
       }
     })
-    .sort((a, b) => a.minute - b.minute)
+    .sort((a, b) => a.minute - b.minute || (a.id < b.id ? -1 : 1))
 }
 export const failed = (r) => !['Verified', 'Pending'].includes(r.status)
 export const discrepancy = (r) => failed(r) && r.agentOk
+// The reverse gap. The agent reported failure, yet the record shows the work was done.
+// A retry could repeat it, so these need attention even when the outcome is verified.
+export const unreported = (r) =>
+  !r.agentOk &&
+  ['Verified', 'Duplicate', 'Mismatch', 'Conflict'].includes(r.status)
 export const sum = (rows, fn) => rows.reduce((n, r) => n + fn(r), 0)
 export function metrics(rows, settings = {}) {
   const p = policy(settings)
@@ -88,7 +107,7 @@ export function metrics(rows, settings = {}) {
       (r) => r.providerUsd ?? (r.tokens * p.perMillion) / 1e6,
     ),
     tools = sum(rows, (r) => r.attempts) * p.request
-  const reviews = errors * p.review,
+  const reviews = sum(rows, (r) => +(failed(r) || unreported(r))) * p.review,
     cost = inference + tools + reviews
   return {
     n,
@@ -98,6 +117,7 @@ export function metrics(rows, settings = {}) {
     pending,
     errors,
     hidden: sum(rows, (r) => +discrepancy(r)),
+    unreported: sum(rows, (r) => +unreported(r)),
     inference,
     tools,
     reviews,
@@ -106,58 +126,12 @@ export function metrics(rows, settings = {}) {
   }
 }
 
-export const causes = {
-  FIELD_MISSING: [
-    'Missing account field',
-    'The adapter omitted a required destination field. Check the mapping against the ledger schema.',
-    ['Rejected'],
-  ],
-  LAG_HIGH: [
-    'Consumer backlog',
-    'Kafka lag coincides with outstanding writes. Check partition lag and drain the queue before retrying.',
-    ['Overdue', 'Pending', 'Missing'],
-  ],
-  OOM_KILLED: [
-    'Pod memory pressure',
-    'Kubernetes recorded a memory termination. Inspect the worker limit and confirm the write state before recovery.',
-    ['Missing', 'Pending'],
-  ],
-  RETRY_NO_KEY: [
-    'Unprotected retry',
-    'The adapter retried without a stable key. Reconcile both postings and enforce a unique operation ID.',
-    ['Duplicate'],
-  ],
-  MAPPING_ERROR: [
-    'Amount conversion',
-    'The ledger amount differs from the request. Check the amount mapping and currency units.',
-    ['Mismatch'],
-  ],
-  TIMEOUT: [
-    'Gateway timeout',
-    'The gateway did not receive a timely response. Confirm the operation by ID before any retry.',
-    ['Missing', 'Pending'],
-  ],
-  UNAVAILABLE: [
-    'Gateway unavailable',
-    'The agent call failed upstream. Check the gateway health and connection pool.',
-    ['Missing', 'Pending'],
-  ],
-  POLICY_DECLINE: [
-    'Policy decline',
-    'The ledger denied this request. Preserve the decision and route the case for review.',
-    ['Rejected'],
-  ],
-  UNKNOWN: [
-    'Needs investigation',
-    'No unique matching signal. Compare the instruction with the authoritative record and request more evidence.',
-    [],
-  ],
-}
 export function diagnose(row) {
   if (row.status === 'Verified') return 'OK'
+  const catalog = bookOf(row).signals
   const matched = new Set(
     row.signals
-      .filter((s) => causes[s.code][2].includes(row.status))
+      .filter((s) => catalog[s.code].outcomes.includes(row.status))
       .map((s) => s.code),
   )
   return matched.size === 1 ? [...matched][0] : 'UNKNOWN'
@@ -175,38 +149,16 @@ export function investigate(rows) {
     }))
     .sort((a, b) => b.count - a.count)
 }
-export const fixes = {
-  FIELD_MISSING: [
-    'Validate destination',
-    'Mapping regression',
-    'Pass the original destination to the adapter.',
-  ],
-  RETRY_NO_KEY: [
-    'Deduplicate retries',
-    'Missing idempotency key',
-    'Keep the first matching posting for each operation.',
-  ],
-  LAG_HIGH: [
-    'Drain consumer backlog',
-    'Queue delay',
-    'Assume an overdue write settles before cutoff.',
-  ],
-  OOM_KILLED: [
-    'Restore worker capacity',
-    'Memory termination',
-    'Assume a replacement worker completes the write.',
-  ],
-  MAPPING_ERROR: [
-    'Preserve integer cents',
-    'Amount mismatch',
-    'Use requested cents without conversion.',
-  ],
-}
+// Built-in repairs. Custom signals can add more through the rulebook.
+export const fixes = Object.fromEntries(
+  repairs(builtin).map((code) => [code, builtin.signals[code].repair]),
+)
 // Pure simulation. Pending cases, declines, conflicting evidence and unrelated failures stay untouched.
 export function replay(rows, selected, coverage = 100) {
+  const catalog = bookOf(rows[0]).signals
   if (
     !Array.isArray(selected) ||
-    selected.some((s) => !Object.hasOwn(fixes, s)) ||
+    selected.some((s) => !Object.hasOwn(catalog, s) || !catalog[s].repair) ||
     !Number.isFinite(coverage) ||
     coverage < 0 ||
     coverage > 100
@@ -217,7 +169,7 @@ export function replay(rows, selected, coverage = 100) {
     if (
       !failed(r) ||
       !keys.size ||
-      r.signals.some((s) => s.code === 'POLICY_DECLINE')
+      r.signals.some((s) => catalog[s.code].protected)
     )
       return r
     const cause = diagnose(r)
@@ -225,21 +177,23 @@ export function replay(rows, selected, coverage = 100) {
     let hash = 0
     for (const ch of r.id) hash = (Math.imul(31, hash) + ch.charCodeAt(0)) >>> 0
     if (hash % 100 >= coverage) return r
+    const { done, match } = ruleOf(r)
+    const { kind, fields } = catalog[cause].repair
+    const requested = (keys) => Object.fromEntries(keys.map((k) => [k, r[k]]))
     let entries
-    if (cause === 'RETRY_NO_KEY')
-      entries = r.entries.filter((e) => e.status === 'posted').slice(0, 1)
-    else if (cause === 'MAPPING_ERROR')
-      entries = r.entries.map((e) => ({ ...e, cents: r.cents }))
+    if (kind === 'dedupe')
+      entries = r.entries.filter((e) => done.includes(e.status)).slice(0, 1)
+    else if (kind === 'correct')
+      entries = r.entries.map((e) => ({ ...e, ...requested(fields) }))
     else {
       if (!r.accepted || r.entries.length > 1) return r
       entries = [
         {
           id: r.id,
           ref: 'SIM-' + r.id,
-          cents: r.cents,
-          account: r.account,
+          ...requested(Object.keys(match)),
           minute: 1439,
-          status: 'posted',
+          status: done[0],
         },
       ]
     }
@@ -262,7 +216,12 @@ export function lowerBound(hits, n) {
 }
 export function readiness(rows, settings = {}) {
   const p = policy(settings)
-  return workflows.map((name) => {
+  const book = bookOf(rows[0])
+  // Show every banking workflow by default, or only the relevant ones with custom rules.
+  const names = book.custom.length
+    ? new Set([...book.custom, ...rows.map((r) => r.workflow)])
+    : workflows
+  return [...names].map((name) => {
     const subset = rows.filter((r) => r.workflow === name)
     const m = metrics(subset, p),
       lower = lowerBound(m.verified, m.n)
@@ -274,15 +233,21 @@ export function readiness(rows, settings = {}) {
     if (critical) {
       mode = 'Hold'
       reason = 'A duplicate, conflicting record or mismatch requires review.'
+    } else if (m.unreported) {
+      mode = 'Hold'
+      reason =
+        'The agent reported failure on completed work. A retry could repeat it.'
     } else if (m.n < p.minSamples) {
       mode = 'Observe'
       reason = 'Collect more examples before evaluation.'
     } else if (lower * 100 < p.threshold) {
       mode = 'Hold'
       reason = 'The conservative success estimate is below target.'
-    } else if (name !== 'Statement') {
+    } else if (book.workflows[name].approval) {
       mode = 'Approval'
-      reason = 'Money movement always requires human approval.'
+      reason = book.custom.includes(name)
+        ? 'This workflow is set to require human approval.'
+        : 'Money movement always requires human approval.'
     }
     return { name, ...m, lower, mode, reason, critical }
   })

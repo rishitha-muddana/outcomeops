@@ -1,15 +1,14 @@
 import { TrueForge } from '@truefoundry/trueforge-sdk'
 import {
   diagnose,
-  causes,
   investigate,
   verify,
   metrics,
   replay,
-  fixes,
 } from '../docs/lib/engine.js'
+import { describe } from '../docs/lib/rules.js'
 
-function endpoint(url) {
+export function endpoint(url) {
   const u = new URL(url)
   if (
     u.protocol !== 'https:' &&
@@ -139,7 +138,8 @@ export async function investigateWithModel(
   if (code === 'OOM_KILLED' && telemetry.deployment)
     evidence.currentReadyReplicas = telemetry.deployment.ready
   const response = await ask(env, provider, JSON.stringify(evidence))
-  const projected = Object.hasOwn(fixes, code)
+  const known = describe(row.book, code)
+  const projected = known.repair
     ? metrics(replay(rows, [code]), settings).verified -
       metrics(rows, settings).verified
     : null
@@ -148,7 +148,7 @@ export async function investigateWithModel(
     code,
     evidence,
     projected,
-    reference: causes[code][1],
+    reference: known.check,
     citesSignal: code !== 'UNKNOWN' && response.text.includes(code),
   }
 }

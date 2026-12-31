@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { store, utcDay } from './store.js'
 import { startKafka, syncPostgres } from './ingest.js'
 import { cluster, proposeScale, decide, healthy } from './cluster.js'
@@ -21,13 +22,17 @@ export function admission(data, workflow, now = new Date()) {
     return { allowed: false, reason: 'Stale workflow evidence' }
   const evaluation = readiness(verify(data)).find((r) => r.name === workflow)
   return {
-    allowed: evaluation?.mode === 'Candidate' && workflow === 'Statement',
+    // Candidate already excludes every workflow whose rule requires approval.
+    allowed: evaluation?.mode === 'Candidate',
     reason: evaluation?.reason ?? 'Unknown workflow',
   }
 }
 
 export function runtime(env = process.env) {
-  const db = store(env.OUTCOMEOPS_DB),
+  const rules = env.OUTCOMEOPS_RULES
+    ? JSON.parse(readFileSync(env.OUTCOMEOPS_RULES, 'utf8'))
+    : undefined
+  const db = store(env.OUTCOMEOPS_DB, rules),
     key = randomUUID()
   const kube = env.KUBE_URL ? cluster(env) : null
   const flags = {
@@ -122,6 +127,11 @@ export function runtime(env = process.env) {
         warnings.push('Kafka ' + status.kafka.toLowerCase())
       if (status.assessment?.metrics.hidden)
         warnings.push(status.assessment.metrics.hidden + ' hidden failures')
+      if (status.assessment?.metrics.unreported)
+        warnings.push(
+          status.assessment.metrics.unreported +
+            ' completed after a reported failure. Do not retry them',
+        )
       if ((status.warnings || []).join() !== warnings.join())
         db.log('monitor', { warnings })
       status.warnings = warnings

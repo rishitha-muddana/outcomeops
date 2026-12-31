@@ -1,5 +1,6 @@
 import { sample, scenarios } from './sample.js'
-import { verify, metrics, replay, fixes, diagnose } from './engine.js'
+import { verify, metrics, replay, diagnose, failed } from './engine.js'
+import { repairs } from './rules.js'
 
 // The generator emits independent failure labels. Verify across different traffic draws.
 export function benchmark(settings = {}) {
@@ -16,17 +17,18 @@ export function benchmark(settings = {}) {
       const data = sample(key, seed),
         rs = verify(data, settings)
       const m = metrics(rs, settings)
-      const after = replay(rs, Object.keys(fixes))
+      const { book } = rs[0]
+      const after = replay(rs, repairs(book))
       n += m.n
       hidden += m.hidden
       verified += m.verified
       rs.forEach((r, i) => {
         const changed = r.status !== after[i].status
         if (changed && ['Verified', 'Pending'].includes(r.status)) regressions++
-        if (changed && r.signals.some((s) => s.code === 'POLICY_DECLINE'))
+        if (changed && r.signals.some((s) => book.signals[s.code].protected))
           protectedChanges++
         if (changed && after[i].status === 'Verified') resolved++
-        if (r.signals.length === 1) {
+        if (r.signals.length === 1 && failed(r)) {
           labeled++
           if (diagnose(r) === r.signals[0].code) matched++
         }

@@ -6,15 +6,17 @@ import {
   verify,
   replay,
   diagnose,
-  causes,
   readiness,
-  fixes,
+  unreported,
+  ruleOf,
 } from '../docs/lib/engine.js'
+import { describe, repairs } from '../docs/lib/rules.js'
 import { sample } from '../docs/lib/sample.js'
 const data = process.env.OUTCOMEOPS_FILE
   ? JSON.parse(readFileSync(process.env.OUTCOMEOPS_FILE, 'utf8'))
   : sample(process.env.OUTCOMEOPS_SCENARIO)
 const rows = verify(data)
+const { book } = rows[0]
 const { tool, id, changes, coverage } = JSON.parse(readFileSync(0, 'utf8'))
 let answer
 switch (tool) {
@@ -24,7 +26,11 @@ switch (tool) {
       metrics: metrics(rows),
       signals: investigate(rows).map(({ versions, ...item }) => item),
       readiness: readiness(rows),
-      changes: Object.keys(fixes),
+      unreportedExamples: rows
+        .filter(unreported)
+        .slice(-3)
+        .map((r) => r.id),
+      changes: repairs(book),
     }
     break
   case 'evidence': {
@@ -39,11 +45,14 @@ switch (tool) {
       agentSuccess: row.agentOk,
       accepted: row.accepted,
       status: row.status,
+      completedAfterReportedFailure: unreported(row),
       entries: row.entries.map((e) => ({
         minute: e.minute,
         status: e.status,
-        accountMatch: e.account === row.account,
-        amountMatch: e.cents === row.cents,
+        // Report whether each field agrees, never its value.
+        matches: Object.fromEntries(
+          Object.keys(ruleOf(row).match).map((k) => [k, e[k] === row[k]]),
+        ),
       })),
       signals: row.signals.map(({ source, code, minute }) => ({
         source,
@@ -51,7 +60,7 @@ switch (tool) {
         minute,
       })),
       hypothesis: key,
-      check: causes[key]?.[1],
+      check: key === 'OK' ? undefined : describe(book, key).check,
     }
     break
   }

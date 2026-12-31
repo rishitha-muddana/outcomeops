@@ -45,7 +45,8 @@ test('a JSONB round trip can reorder keys without changing a Kafka revision', (t
   assert.equal(db.ingest([event]).changed, 1)
   assert.equal(db.ingest([reordered]).changed, 0)
   assert.throws(
-    () => db.ingest([{ ...reordered, run: { ...reordered.run, attempts: 99 } }]),
+    () =>
+      db.ingest([{ ...reordered, run: { ...reordered.run, attempts: 99 } }]),
     /Revision conflict/,
   )
   assert.deepEqual(db.snapshot(date).runs, [event.run])
@@ -266,11 +267,11 @@ test('control interface requires local session and blocks cross-origin writes', 
     403,
   )
 })
-test('recovery rules preserve pending, verified and policy-protected cases across 48,000 operations', () => {
+test('recovery rules preserve pending, verified and policy-protected cases across 72,000 operations', () => {
   const cases = benchmark()
   assert.equal(
     cases.reduce((n, x) => n + x.n, 0),
-    48000,
+    72000,
   )
   for (const r of cases) {
     assert.equal(r.regressions + r.protectedChanges, 0)

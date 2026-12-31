@@ -1,7 +1,7 @@
 {
   "name": "outcomeops",
-  "version": "2.0.0",
-  "description": "Reconcile agent traces with actual banking outcomes and rehearse fixes offline.",
+  "version": "2.1.0",
+  "description": "Reconcile what AI agents report with what the system of record shows, and rehearse fixes offline.",
   "private": true,
   "author": "Rishitha Muddana",
   "type": "module",
@@ -16,7 +16,10 @@
     "benchmark": "node scripts/bench.js",
     "feed": "node scripts/feed.js",
     "local": "node --env-file-if-exists=.env server.js",
-    "test:services": "node scripts/check-services.js"
+    "test:services": "node scripts/check-services.js",
+    "evaluate": "node scripts/evaluate.js",
+    "setup": "node scripts/setup.js",
+    "agent": "node --env-file-if-exists=.env scripts/agent.js"
   },
   "dependencies": {
     "@truefoundry/trueforge-sdk": "0.191.0",

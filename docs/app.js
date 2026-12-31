@@ -1,19 +1,20 @@
 import { mount } from './lib/operations.js'
 let unmount
 import { sample, scenarios } from './lib/sample.js'
-import { limit, workflows } from './lib/contract.js'
+import { limit } from './lib/contract.js'
+import { rulebook, describe, repairs } from './lib/rules.js'
 import {
   verify,
   defaults,
   metrics,
   diagnose,
   investigate,
-  causes,
-  fixes,
   replay,
   readiness,
   failed,
   discrepancy,
+  unreported,
+  ruleOf,
   group,
   policy,
 } from './lib/engine.js'
@@ -51,7 +52,8 @@ let source = 'release',
   rows = [],
   m,
   findings,
-  tab
+  tab,
+  book = rulebook()
 let workflow = 'All workflows',
   filter = 'All outcomes',
   query = '',
@@ -88,15 +90,40 @@ function toast(text) {
   clearTimeout(timer)
   timer = setTimeout(() => ($('#toast').textContent = ''), 3500)
 }
+const canFix = (code) => !!describe(book, code).repair
+// "ledger" for a bank, "carrier" for a shipper, neutral when rules are mixed.
+function system() {
+  const names = new Set(rows.map((r) => ruleOf(r).system))
+  return names.size === 1 ? [...names][0] : 'system of record'
+}
+// An open request inside its waiting time is normal, not something to investigate.
+const waiting = (r) => r.status === 'Pending' && diagnose(r) === 'UNKNOWN'
+const signalLabel = (r) =>
+  r.status === 'Verified'
+    ? 'None'
+    : waiting(r)
+      ? 'Within waiting time'
+      : describe(book, diagnose(r)).title
+const show = (item, rule) =>
+  Object.entries(rule.match).map(([field, type]) =>
+    type === 'usd'
+      ? money(item[field] / 100)
+      : type === 'count'
+        ? num(item[field]) + ' ' + field
+        : item[field],
+  )
+function reverseAlert() {
+  if (!m.unreported) return ''
+  return `<section class="card pad caution" id="reverse"><div><h2>${icon('warn')} ${num(m.unreported)} completed after the agent reported failure</h2><p>The ${system()} shows the work was done. A retry could repeat it, so check the record before trying again.</p></div>${btn('Review these ' + icon('arrow', 15), 'unreported', 'primary')}</section>`
+}
 function refresh() {
+  book = rulebook(snapshot.rules)
   rows = verify(snapshot, rules).filter(
     (r) => workflow === 'All workflows' || r.workflow === workflow,
   )
   m = metrics(rows, rules)
   findings = investigate(rows)
-  selected = [findings.find((f) => Object.hasOwn(fixes, f.key))?.key].filter(
-    Boolean,
-  )
+  selected = [findings.find((f) => canFix(f.key))?.key].filter(Boolean)
   result = null
   page = 0
   query = ''
@@ -124,7 +151,7 @@ function render() {
     )
     .join('')
   $('#tools').innerHTML =
-    `<span class="env">${icon('bank', 16)} Banking sandbox</span><span class="grow"></span>${btn(icon('data') + (sourceLabel ? ' Snapshot' : ' Demo data'), 'data', 'soft')}${btn(icon('help', 19) + '<span class="wide">Guide</span>', 'guide', 'quiet')}<a class="quiet" href="${git}" target="_blank" rel="noopener" aria-label="GitHub repository">${icon('code', 19)}<span class="wide">GitHub</span></a>`
+    `<span class="env">${icon(book.custom.length ? 'layers' : 'bank', 16)} ${book.custom.length ? 'Custom rules' : 'Banking sandbox'}</span><span class="grow"></span>${btn(icon('data') + (sourceLabel ? ' Snapshot' : ' Demo data'), 'data', 'soft')}${btn(icon('help', 19) + '<span class="wide">Guide</span>', 'guide', 'quiet')}<a class="quiet" href="${git}" target="_blank" rel="noopener" aria-label="GitHub repository">${icon('code', 19)}<span class="wide">GitHub</span></a>`
   $('#tools [data-do="guide"]').ariaLabel = 'Guide'
   $('#footnote').textContent =
     (sourceLabel || 'Synthetic data') + ' · No live transactions'
@@ -135,11 +162,11 @@ function render() {
     ],
     overview: [
       'Outcome overview',
-      'Compare agent-reported success with verified ledger records.',
+      'Compare what the agent reported with what the ' + system() + ' shows.',
     ],
     verify: [
       'Outcome verification',
-      'Compare each request with its final ledger entries. Open any row for evidence.',
+      'Compare each request with its final record. Open any row for evidence.',
     ],
     investigate: [
       'Incident investigation',
@@ -171,7 +198,21 @@ function render() {
    .join(
      '',
    )}${sourceLabel ? `<option value="${source}" selected>${sourceLabel}</option>` : ''}</select></label>
- ${!['autonomy', 'operations'].includes(tab) ? select('workflow', ['All workflows', ...workflows.filter((w) => snapshot.runs.some((r) => r.workflow === w))], workflow, 'Workflow') : ''}
+ ${
+   !['autonomy', 'operations'].includes(tab)
+     ? select(
+         'workflow',
+         [
+           'All workflows',
+           ...Object.keys(book.workflows).filter((w) =>
+             snapshot.runs.some((r) => r.workflow === w),
+           ),
+         ],
+         workflow,
+         'Workflow',
+       )
+     : ''
+ }
  <span class="date">${icon('calendar', 15)}${new Date(snapshot.date + 'T00:00:00Z').toLocaleDateString('en-US', { day: 'numeric', year: 'numeric', month: 'short', timeZone: 'UTC' })} · UTC</span>
  <span class="grow"></span>${btn(icon('filter', 16) + ' Settings', 'settings', 'quiet')}</div>
  ${{ operations: () => '<section id="operations"></section>', overview, verify: verification, investigate: investigation, simulate: simulation, cost: costs, autonomy }[tab]()}`
@@ -214,7 +255,7 @@ function overview() {
    '#078674',
    'Verified success',
    pct(m.verified, m.n),
-   num(m.verified) + ' matched the ledger',
+   num(m.verified) + ' matched the ' + system(),
    h.map((x) => (x.n ? x.verified / x.n : 0)),
  )}
  ${card(
@@ -226,10 +267,11 @@ function overview() {
    h.map((x) => x.hidden),
  )}
  </section>
+ ${reverseAlert()}
  <div class="split"><section class="card trends">${panelHead('Success over time', '<small>Hourly · 24h</small>')}
  <div class="legendrow">${legend('#7367ce', 'Agent success')}${legend('#088775', 'Verified success')}</div><div tabindex="0" id="plot" aria-label="Success over time. Arrow keys move between hours."></div></section>
  <section class="card drivers">${panelHead('Exception drivers', link('Investigate', 'investigate'))}${ring(groups, m.errors)}
- ${groups.map((g, i) => `<div class="driver">${legend(palette[i], g.key === 'Other' ? 'Other' : causes[g.key][0])}<b>${num(g.count)}</b><span>${pct(g.count, m.errors)}</span></div>`).join('') || empty('No exceptions.')}</section></div>
+ ${groups.map((g, i) => `<div class="driver">${legend(palette[i], g.key === 'Other' ? 'Other' : describe(book, g.key).title)}<b>${num(g.count)}</b><span>${pct(g.count, m.errors)}</span></div>`).join('') || empty('No exceptions.')}</section></div>
  <section class="card">${panelHead('Recent hidden failures', btn('View all ' + icon('arrow', 15), 'hidden', 'textlink'))}${rowTable(rows.filter(discrepancy).reverse().slice(0, 5))}</section>`
 }
 let observer
@@ -254,7 +296,7 @@ function chart() {
     el.innerHTML = plot(
       hours,
       el.clientWidth,
-      ['release', 'queue', 'memory'].includes(source),
+      Object.hasOwn(scenarios, source) && source !== 'control',
     )
   })
   observer.observe(el)
@@ -293,7 +335,7 @@ function rowTable(items) {
     items
       .map(
         (r) =>
-          `<tr data-do="row:${r.id}"><td>${btn(r.id, 'row:' + r.id, 'idlink')}</td><td>${time(r.minute)}</td><td>${r.workflow}</td><td>${badge(r.agentOk ? 'Success' : 'Failed')}</td><td>${badge(r.status)}</td><td>${causes[diagnose(r)]?.[0] || 'None'}</td><td>${icon('chevron', 15)}</td></tr>`,
+          `<tr data-do="row:${r.id}"><td>${btn(r.id, 'row:' + r.id, 'idlink')}</td><td>${time(r.minute)}</td><td>${r.workflow}</td><td>${badge(r.agentOk ? 'Success' : 'Failed')}</td><td>${badge(r.status)}${unreported(r) ? ' ' + badge('Unreported') : ''}</td><td>${signalLabel(r)}</td><td>${icon('chevron', 15)}</td></tr>`,
       )
       .join(''),
   )
@@ -309,9 +351,53 @@ function verification() {
       ),
       kg('Verified', num(m.verified), num(m.pending) + ' still pending'),
       kg('Exceptions', num(m.errors), num(m.hidden) + ' hidden failures'),
+      kg('Unreported', num(m.unreported), 'Done, but reported failed'),
     ) +
-    `<section class="card"><div class="toolbar"><input id="search" type="search" aria-label="Search operations" placeholder="Search ID or account" maxlength="48" value="${query}">${select('filter', ['All outcomes', 'Hidden failures', 'Exceptions', ...new Set(rows.map((r) => r.status))], filter, 'Outcome')}<span class="grow"></span>${btn(icon('download', 16) + ' Export CSV', 'csv', 'quiet')}</div><div id="list"></div></section>`
+    `<section class="card"><div class="toolbar"><input id="search" type="search" aria-label="Search operations" placeholder="Search ID or destination" maxlength="48" value="${query}">${select('filter', ['All outcomes', 'Hidden failures', 'Unreported successes', 'Exceptions', ...new Set(rows.map((r) => r.status))], filter, 'Outcome')}<span class="grow"></span>${btn(icon('download', 16) + ' Export CSV', 'csv', 'quiet')}</div><div id="list"></div></section>` +
+    ruleTable()
   )
+}
+function ruleTable() {
+  const used = Object.entries(book.workflows).filter(
+    ([name]) =>
+      book.custom.includes(name) || rows.some((r) => r.workflow === name),
+  )
+  return `<section class="card" id="rules">${panelHead('What counts as done', btn('Edit rules', 'rules', 'textlink'))}
+ ${table(
+   ['Workflow', 'Proof', 'Done when', 'Must match', 'Waits', 'Human approval'],
+   used
+     .map(
+       ([name, w]) =>
+         `<tr><td><b>${name}</b></td><td>${w.record}</td><td><code>${w.done.join(', ')}</code></td><td><code>${Object.keys(w.match).join(', ')}</code></td><td>${num(w.grace ?? rules.grace)} min</td><td>${w.approval ? 'Required' : 'Not required'}</td></tr>`,
+     )
+     .join(''),
+ )}</section>`
+}
+function editRules() {
+  modal(
+    'Success rules',
+    `<form id="ruleform"><p>Name the record that proves completion, the fields that must match and how long to wait. Banking rules are built in. Add your own workflows and signals here. Changes apply to this snapshot only.</p>
+ <textarea aria-label="Rules in JSON" spellcheck="false" rows="16"></textarea><div id="ruleerror" role="alert"></div>
+ <div class="actions"><button class="primary" type="submit">Apply rules</button></div></form>`,
+  )
+  const box = $('#ruleform textarea')
+  box.value = JSON.stringify(
+    snapshot.rules ?? { workflows: {}, signals: {} },
+    null,
+    2,
+  )
+  $('#ruleform').onsubmit = (e) => {
+    e.preventDefault()
+    try {
+      const next = { ...snapshot, rules: JSON.parse(box.value) }
+      verify(next, rules)
+      load(next, 'custom')
+      toast('Rules applied')
+    } catch (err) {
+      $('#ruleerror').textContent =
+        err instanceof SyntaxError ? 'Invalid JSON.' : err.message
+    }
+  }
 }
 function filtered() {
   return rows
@@ -320,12 +406,17 @@ function filtered() {
         (filter === 'All outcomes' ||
           (filter === 'Hidden failures'
             ? discrepancy(r)
-            : filter === 'Exceptions'
-              ? failed(r)
-              : r.status === filter)) &&
-        [r.id, r.account].some((s) =>
-          s.toLowerCase().includes(query.toLowerCase()),
-        ),
+            : filter === 'Unreported successes'
+              ? unreported(r)
+              : filter === 'Exceptions'
+                ? failed(r)
+                : r.status === filter)) &&
+        [
+          r.id,
+          ...Object.entries(ruleOf(r).match)
+            .filter(([, type]) => type === 'id')
+            .map(([field]) => r[field]),
+        ].some((s) => s.toLowerCase().includes(query.toLowerCase())),
     )
     .reverse()
 }
@@ -339,17 +430,20 @@ function list() {
 }
 function investigation() {
   const top = findings[0]
-  if (!top) return empty('No exceptions for this workflow.')
+  if (!top) return reverseAlert() + empty('No exceptions for this workflow.')
   const leader = rows.find((r) => r.id === top.example)
-  return `<section class="card pad spotlight"><div><small>LEADING SIGNAL · ${pct(top.count, m.errors)} OF EXCEPTIONS</small><h2>${causes[top.key][0]}</h2><p>${causes[top.key][1]}</p></div>${btn('Inspect ' + leader.id + icon('arrow'), 'row:' + leader.id, 'primary')}</section>
+  const lead = describe(book, top.key)
+  return `${reverseAlert()}<section class="card pad spotlight"><div><small>LEADING SIGNAL · ${pct(top.count, m.errors)} OF EXCEPTIONS</small><h2>${lead.title}</h2><p>${lead.check}</p></div>${btn('Inspect ' + leader.id + icon('arrow'), 'row:' + leader.id, 'primary')}</section>
  <section class="card">${panelHead('Probable causes', '<small>Matched by operation ID and outcome</small>')}
- ${table(['Signal', 'Exceptions', 'By version', 'Example', 'Next step'], findings.map((f) => `<tr><td><b>${causes[f.key][0]}</b><small class="mono">${f.key}</small></td><td>${num(f.count)} · ${pct(f.count, m.errors)}</td><td class="versions">${f.versions.map((v) => v.name + ' (' + v.count + ')').join(', ')}</td><td>${btn(f.example, 'row:' + f.example, 'idlink')}</td><td>${Object.hasOwn(fixes, f.key) ? btn('Test fix ' + icon('arrow', 14), 'fix:' + f.key, 'textlink') : 'Manual review'}</td></tr>`).join(''))}</section>
- <p class="note">Rules match a signal to a compatible ledger state. Multiple plausible signals are flagged for review. A match suggests where to look and does not establish causality.</p>`
+ ${table(['Signal', 'Exceptions', 'By version', 'Example', 'Next step'], findings.map((f) => `<tr><td><b>${describe(book, f.key).title}</b><small class="mono">${f.key}</small></td><td>${num(f.count)} · ${pct(f.count, m.errors)}</td><td class="versions">${f.versions.map((v) => v.name + ' (' + v.count + ')').join(', ')}</td><td>${btn(f.example, 'row:' + f.example, 'idlink')}</td><td>${canFix(f.key) ? btn('Test fix ' + icon('arrow', 14), 'fix:' + f.key, 'textlink') : 'Manual review'}</td></tr>`).join(''))}</section>
+ <p class="note">Rules match a signal to a compatible outcome. Multiple plausible signals are flagged for review. A match suggests where to look and does not establish causality.</p>`
 }
 function simulation() {
   return `<div class="dual"><section class="card pad"><h2>Proposed changes</h2><p>Choose which failure patterns to address.</p>
- ${Object.entries(fixes)
-   .map(([key, [name, , desc]]) => {
+ ${repairs(book)
+   .filter((key) => !book.custom.length || findings.some((f) => f.key === key))
+   .map((key) => {
+     const { name, note: desc } = describe(book, key).repair
      const n = findings.find((f) => f.key === key)?.count || 0
      return `<label class="option"><input type="checkbox" name="fix" value="${key}" ${selected.includes(key) ? 'checked' : ''} ${n ? '' : 'disabled'}><span><b>${name} (${n})</b><small>${desc}</small></span></label>`
    })
@@ -407,7 +501,7 @@ function costs() {
     ) +
     `<div class="dual"><section class="card pad"><h2>Cost composition</h2><div class="costbar">${buckets.map(([, v], i) => `<div style="background:${palette[i]};width:${(100 * v) / (m.cost || 1)}%"></div>`).join('')}</div>
  ${buckets.map(([key, v], i) => `<div class="driver">${legend(palette[i], key)}<b>${money(v)}</b><span>${pct(v, m.cost)}</span></div>`).join('')}</section>
- <section class="card pad"><h2>Pricing assumptions</h2><p>${rows.filter((r) => r.providerUsd !== undefined).length} operations use reported provider charges. Other runs use ${money(rules.perMillion)} per million tokens, ${money(rules.request, 4)} per API attempt, and one ${money(rules.review)} manual review per exception. Pending records have no review charge.</p>${btn('Edit assumptions', 'settings')}</section></div>
+ <section class="card pad"><h2>Pricing assumptions</h2><p>${rows.filter((r) => r.providerUsd !== undefined).length} operations use reported provider charges. Other runs use ${money(rules.perMillion)} per million tokens, ${money(rules.request, 4)} per API attempt, and one ${money(rules.review)} manual review per exception or unreported success. Pending records have no review charge.</p>${btn('Edit assumptions', 'settings')}</section></div>
  <section class="card">${panelHead('Workflow economics')}${table(
    ['Workflow', 'Operations', 'Verified', 'Total spend', 'Per verified'],
    [...group(rows, (r) => r.workflow)]
@@ -424,7 +518,13 @@ function autonomy() {
   return `<section class="card">${panelHead('Workflow review', btn('Edit criteria', 'settings', 'textlink'))}
  ${table(['Workflow', 'Sample size', 'Success', '95% lower bound', 'Recommendation', 'Explanation'], decisions.map((d) => `<tr><td><b>${d.name}</b></td><td>${num(d.n)}</td><td>${pct(d.verified, d.n)}</td><td>${d.n ? pct(d.lower, 1) : 'N/A'}</td><td>${badge(d.mode)}</td><td class="versions">${d.reason}</td></tr>`).join(''))}</section>
  <div class="dual"><section class="card pad"><h2>Evidence threshold</h2><p>At least ${rules.minSamples} runs and a lower confidence bound of ${rules.threshold}%. The Wilson interval accounts for sample size. A short winning streak is weaker evidence than hundreds of verified cases.</p></section>
- <section class="card pad"><h2>Permission boundaries</h2><p>Duplicate, conflicting or mismatched records block promotion. Transfers and refunds require approval at any score. Only statement requests can qualify for a supervised trial.</p></section></div>`
+ <section class="card pad"><h2>Permission boundaries</h2><p>Duplicate, conflicting or mismatched records block promotion, and so does work completed after a reported failure. ${
+   Object.entries(book.workflows)
+     .filter(([n]) => decisions.some((d) => d.name === n))
+     .filter(([, w]) => w.approval)
+     .map(([n]) => n)
+     .join(' and ') || 'No listed workflow'
+ } always requires approval, whatever the score.</p></section></div>`
 }
 function modal(title, body) {
   panel.innerHTML = `<div class="cardhead"><h2 id="paneltitle">${title}</h2><button data-do="close" aria-label="Close" class="quiet">${icon('close', 20)}</button></div><div class="pad">${body}</div>`
@@ -434,21 +534,23 @@ function modal(title, body) {
 function details(id) {
   const r = rows.find((x) => x.id === id)
   const key = diagnose(r),
-    cause = causes[key]
+    rule = ruleOf(r),
+    cause = r.status === 'Verified' || waiting(r) ? null : describe(book, key)
   const line = (name, value) =>
     `<div class="evidence"><b>${name}</b><span>${value}</span></div>`
   modal(
     'Operation ' + id,
     `<p>${r.workflow} · ${time(r.minute)} UTC · ${r.version}</p>
- ${line('Instruction', r.account + ' · ' + money(r.cents / 100))}
+ ${line('Instruction', show(r, rule).join(' · '))}
  ${line('Agent report', badge(r.agentOk ? 'Success' : 'Failed'))}
  ${line('API receipt', badge(r.accepted ? 'Accepted' : 'Failed'))}
- ${line('Ledger verdict', badge(r.status))}
- <h3>Ledger records</h3>${r.entries.map((e) => line(e.ref + ' · ' + time(e.minute), e.status + ' · ' + e.account + ' · ' + money(e.cents / 100))).join('') || '<p>No matching transaction reference.</p>'}
+ ${line(rule.record + ' verdict', badge(r.status) + (unreported(r) ? ' ' + badge('Unreported') : ''))}
+ ${unreported(r) ? `<div class="advice caution"><b>Do not retry yet</b><p>The agent reported failure, but the ${rule.system} shows this work was done. Tell the customer what happened before trying again.</p></div>` : ''}
+ <h3>Matching records</h3>${r.entries.map((e) => line(e.ref + ' · ' + time(e.minute), [e.status, ...show(e, rule)].join(' · '))).join('') || '<p>No matching record.</p>'}
  <h3>Operational evidence</h3>${r.signals.map((s) => line(s.source + ' · ' + time(s.minute), s.code)).join('') || '<p>No linked signals.</p>'}
  ${line('Usage', num(r.tokens) + ' tokens · ' + r.attempts + ' attempts')}
- ${cause ? `<div class="advice"><b>${cause[0]}</b><p>${cause[1]}</p></div>` : ''}
- ${Object.hasOwn(fixes, key) && failed(r) ? btn('Simulate fix ' + icon('arrow'), 'fix:' + key, 'primary') : ''}`,
+ ${cause ? `<div class="advice"><b>${cause.title}</b><p>${cause.check}</p></div>` : ''}
+ ${canFix(key) && failed(r) ? btn('Simulate fix ' + icon('arrow'), 'fix:' + key, 'primary') : ''}`,
   )
 }
 function settings() {
@@ -512,8 +614,8 @@ const actions = {
   data: () =>
     modal(
       'Snapshot data',
-      `<p>${source === 'custom' || source === 'feed' || source === 'archive' ? 'Loaded snapshot' : scenarios[source] + ' · Synthetic banking activity'}</p>
- <p>${num(snapshot.runs.length)} runs · ${num(snapshot.ledger.length)} ledger records · ${num(snapshot.signals.length)} signals</p>
+      `<p>${source === 'custom' || source === 'feed' || source === 'archive' ? 'Loaded snapshot' : scenarios[source] + ' · Synthetic activity'}</p>
+ <p>${num(snapshot.runs.length)} runs · ${num(snapshot.ledger.length)} outcome records · ${num(snapshot.signals.length)} signals</p>
  <div class="actions">${btn('Download JSON', 'snapshot')}${btn('Import JSON', 'import', 'primary')}</div>
  <h3>Use your own dataset</h3><p>Download the sample to see the required format. Import a de-identified JSON file up to 8 MiB. It is processed in this tab and discarded on reload. Avoid real customer data.</p>
  <div id="importerror" role="alert"></div>${btn('Export analysis', 'export', 'textlink')}`,
@@ -541,7 +643,7 @@ const actions = {
     download(
       'operations.csv',
       [
-        'id,minute,workflow,agent_success,api_accepted,ledger_state,signal',
+        'id,minute,workflow,agent_success,api_accepted,ledger_state,signal,done_but_reported_failed',
         ...filtered().map((r) =>
           [
             r.id,
@@ -551,6 +653,7 @@ const actions = {
             r.accepted,
             r.status,
             diagnose(r),
+            unreported(r),
           ]
             .map((x) => (String(x).startsWith('-') ? "'" + x : x))
             .join(','),
@@ -561,7 +664,7 @@ const actions = {
   guide: () =>
     modal(
       'Explore OutcomeOps',
-      `<p>One question drives this sandbox. When an agent reports success, does the ledger agree?</p><h3>1. Find a hidden failure</h3><p>In Mapping regression, compare both lines after the 10:00 deployment. Open a recent failure and check the API receipt and final ledger entry.</p><h3>2. Rehearse a change</h3><p>Select Simulate fix. Adjust coverage and compare projected outcomes. This is an offline estimate, not a deployment.</p><h3>3. Review the decision</h3><p>Check cost per verified operation and autonomy criteria. Change the scenario to exercise Kafka lag or Kubernetes memory pressure.</p><p>All built-in demo records are synthetic. Operations provides a recovery rehearsal and benchmark. Model calls require a configured local server.</p>${btn('Explore hidden failures', 'hidden', 'primary')}`,
+      `<p>One question drives this sandbox. When an agent reports a result, does the system of record agree?</p><h3>1. Find a hidden failure</h3><p>In Mapping regression, compare both lines after the 10:00 deployment. Open a recent failure and check the API receipt and final ledger entry.</p><h3>2. Rehearse a change</h3><p>Select Simulate fix. Adjust coverage and compare projected outcomes. This is an offline estimate, not a deployment.</p><h3>3. Review the decision</h3><p>Check cost per verified operation and autonomy criteria. Change the scenario to exercise Kafka lag or Kubernetes memory pressure. Try Lost responses to find money that moved after the agent reported failure, or Shipping labels to see different success rules.</p><p>All built-in demo records are synthetic. Operations provides a recovery rehearsal and benchmark. Model calls require a configured local server.</p>${btn('Explore hidden failures', 'hidden', 'primary')}`,
     ),
   settings,
   reset: () => {
@@ -583,6 +686,14 @@ const actions = {
     page = 0
     go('verify')
   },
+  unreported: () => {
+    panel.close()
+    filter = 'Unreported successes'
+    query = ''
+    page = 0
+    go('verify')
+  },
+  rules: editRules,
   simulate: () => {
     go('simulate')
     if (selected.length) {
