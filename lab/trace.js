@@ -8,6 +8,9 @@ const parse = (text) => {
     return null
   }
 }
+// Small models often send true as text. Reading that as a failure would invent alarms.
+const yesNo = (value) =>
+  ({ true: true, false: false })[String(value).trim().toLowerCase()] ?? null
 const toolName = (call) => call.toolInfo?.name ?? call.function?.name
 
 export function runFromTrace(
@@ -31,19 +34,21 @@ export function runFromTrace(
   }
   const actions = calls.filter((c) => c.name === action)
   const final = calls.filter((c) => c.name === report).at(-1)
+  const claim = final ? yesNo(final.input.completed) : null
   return {
     run: {
       ...request,
       attempts: Math.min(100, Math.max(1, actions.length)),
       tokens,
       // Silence is not a success claim. Only an explicit report counts.
-      agentOk: final?.input.completed === true,
+      agentOk: claim === true,
       accepted: actions.some(
         (c) => parse(replies.get(c.id))?.status === 'accepted',
       ),
     },
     acted: actions.length > 0,
-    reported: !!final,
+    reported: claim !== null,
+    sent: actions.map((c) => c.input),
     message: String(final?.input.message ?? '').slice(0, 400),
   }
 }
