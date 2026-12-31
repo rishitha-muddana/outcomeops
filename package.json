@@ -1,0 +1,15 @@
+{
+  "name": "outcomeops",
+  "version": "1.0.0",
+  "description": "Reconcile agent traces with actual banking outcomes and rehearse fixes offline.",
+  "private": true,
+  "author": "Rishitha Muddana",
+  "type": "module",
+  "engines": { "node": ">=22.16" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test",
+    "report": "node scripts/report.js",
+    "example": "node scripts/report.js --sample"
+  }
+}
