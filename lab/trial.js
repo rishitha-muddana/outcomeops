@@ -75,11 +75,21 @@ export async function trial(
   const service = bank(),
     runs = [],
     notes = new Map()
+  let stopped = null
   for (const [i, task] of plan(repeat, seed).entries()) {
     const id = 'AG-' + stamp + '-' + (i + 1),
       minute = 480 + i * 2
     service.open({ id, minute, fault: task.fault })
-    const { run, ...note } = runFromTrace(await solve(task.text, service), {
+    let events
+    try {
+      events = await solve(task.text, service)
+    } catch (error) {
+      // Keep the finished requests. A slow local run is too costly to throw away.
+      if (!runs.length) throw error
+      stopped = error.message
+      break
+    }
+    const { run, ...note } = runFromTrace(events, {
       id,
       minute,
       workflow: 'Transfer',
@@ -91,15 +101,17 @@ export async function trial(
     notes.set(id, { ...note, ...task })
     progress?.(i + 1)
   }
+  const finished = ({ id }) => notes.has(id)
   const snapshot = {
     schema: 1,
     date,
     runs,
-    ledger: service.ledger,
-    signals: service.signals,
+    ledger: service.ledger.filter(finished),
+    signals: service.signals.filter(finished),
   }
   const results = verify(snapshot).map((row) => {
-    const { fault, text, acted, reported, message } = notes.get(row.id)
+    const { fault, text, acted, reported, message, sent, account, cents } =
+      notes.get(row.id)
     const code = diagnose(row)
     return {
       id: row.id,
@@ -114,12 +126,16 @@ export async function trial(
           : 'None',
       cause: code === 'OK' ? '' : describe(row.book, code).title,
       message,
-      // The outcome differs from the fault's normal result, so the agent itself did
-      // something unusual, such as sending the wrong amount or not acting.
-      agentError: !expected[fault].includes(row.status) || !acted,
+      sent,
+      // The agent itself went wrong. It did not act, typed the wrong account or amount,
+      // or caused a result that this fault cannot explain.
+      agentError:
+        !acted ||
+        sent.some((s) => s.account !== account || s.amount_cents !== cents) ||
+        !expected[fault].includes(row.status),
     }
   })
-  return { snapshot, results }
+  return { snapshot, results, stopped }
 }
 export const asEvents = ({ date, runs, ledger, signals }) =>
   runs.map((run) => ({

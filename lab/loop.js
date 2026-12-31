@@ -14,16 +14,21 @@ const hints = {
   404: 'Check the model name and address.',
   429: 'Rate or spending limit reached.',
 }
+export const isLocal = (url) =>
+  ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)
+
 export async function chat(env, body, request = fetch) {
   if (!env.MODEL_BASE_URL || !env.MODEL_NAME)
     throw Error('No model is configured. Run npm run setup first.')
+  // A model on a laptop can need minutes for one reply. A hosted one should not.
+  const seconds = isLocal(env.MODEL_BASE_URL) ? 300 : 90
   for (let attempt = 0; ; attempt++) {
     const response = await request(
       endpoint(env.MODEL_BASE_URL) + '/chat/completions',
       {
         method: 'POST',
         redirect: 'error',
-        signal: AbortSignal.timeout(90000),
+        signal: AbortSignal.timeout(seconds * 1000),
         headers: {
           'Content-Type': 'application/json',
           ...(env.MODEL_TOKEN
@@ -32,7 +37,17 @@ export async function chat(env, body, request = fetch) {
         },
         body: JSON.stringify({ model: env.MODEL_NAME, ...body }),
       },
-    )
+    ).catch((error) => {
+      throw Error(
+        error.name === 'TimeoutError'
+          ? 'The model took longer than ' +
+              seconds +
+              ' seconds to reply. Close other apps or try a smaller model.'
+          : 'Could not reach the model at ' +
+              new URL(env.MODEL_BASE_URL).host +
+              '. Check that it is running.',
+      )
+    })
     if (response.ok) return response.json()
     if ([429, 500, 502, 503, 529].includes(response.status) && attempt < 3) {
       const wait = Number(response.headers.get('retry-after'))

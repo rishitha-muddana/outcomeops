@@ -118,6 +118,57 @@ test('silence and malformed calls never count as success', async () => {
   ])
   assert.equal(broken.row.status, 'Missing')
 })
+test('a yes or no sent as text keeps its meaning', async () => {
+  for (const [value, ok, reported] of [
+    ['true', true, true],
+    ['True', true, true],
+    ['false', false, true],
+    ['maybe', false, false],
+  ]) {
+    const { run, note } = await outcome('none', [
+      pay,
+      ['report_result', { completed: value, message: 'x' }],
+    ])
+    assert.deepEqual([run.agentOk, note.reported], [ok, reported], value)
+  }
+})
+test('a slow model keeps the finished requests', async () => {
+  const brain = scriptedBrain()
+  let calls = 0
+  const tired = async (messages) => {
+    if (++calls > 7) throw Error('too slow')
+    return brain(messages)
+  }
+  const { results, snapshot, stopped } = await trial(loopSolver(tired), {
+    date,
+  })
+  assert.equal(stopped, 'too slow')
+  assert.ok(results.length > 0 && results.length < 16)
+  assert.equal(snapshot.runs.length, results.length)
+  await assert.rejects(
+    trial(
+      loopSolver(async () => {
+        throw Error('no model')
+      }),
+      { date },
+    ),
+    /no model/,
+  )
+})
+test('a wrong amount is blamed on the agent even when the bank also fails', async () => {
+  const brain = scriptedBrain()
+  const clumsy = async (messages) => {
+    const reply = await brain(messages)
+    const call = reply.message.tool_calls?.[0]
+    if (call?.function.name === 'create_transfer') {
+      const input = JSON.parse(call.function.arguments)
+      call.function.arguments = JSON.stringify({ ...input, amount_cents: 7 })
+    }
+    return reply
+  }
+  const { results } = await trial(loopSolver(clumsy), { date })
+  assert.ok(results.every((r) => r.agentError))
+})
 test('a recorded TrueForge session becomes a checkable run', () => {
   const events = JSON.parse(
     readFileSync(
@@ -160,13 +211,11 @@ test('the model client sends tools, retries politely and never repeats a key', a
     if (mode === 'busy' && hits === 1)
       return res.writeHead(429, { 'retry-after': '0.01' }).end()
     if (mode === 'denied')
-      return res
-        .writeHead(401)
-        .end(
-          JSON.stringify({
-            error: { message: 'Incorrect key placeholder-key' },
-          }),
-        )
+      return res.writeHead(401).end(
+        JSON.stringify({
+          error: { message: 'Incorrect key placeholder-key' },
+        }),
+      )
     const body = JSON.parse(raw)
     assert.equal(req.headers.authorization, 'Bearer placeholder-key')
     assert.deepEqual(
@@ -196,6 +245,10 @@ test('the model client sends tools, retries politely and never repeats a key', a
       /rejected the key/.test(e.message) && !e.message.includes('placeholder'),
   )
   await assert.rejects(chat({}, {}), /npm run setup/)
+  await assert.rejects(
+    chat({ ...env, MODEL_BASE_URL: 'http://127.0.0.1:9' }, {}),
+    /Check that it is running/,
+  )
   await assert.rejects(
     chat({ ...env, MODEL_BASE_URL: 'http://example.com/v1' }, {}),
     /HTTPS/,

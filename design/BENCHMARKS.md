@@ -68,7 +68,22 @@ The damage rates are assumptions chosen to show how results degrade. Pending cas
 
 The scripted stand-in completes the trial in the automated tests. In one set of 16 requests it reports 14 successes, of which the ledger confirms 8. OutcomeOps raises 6 hidden failures and 1 unreported success.
 
-The same requests also ran through a local TrueForge 0.190.2 server with the 0.191.0 SDK. OutcomeOps read each verdict from the TrueForge session events. The model behind that server was the scripted stand-in, so this proves the trace reader and the tool connection. **No result from a real AI model is recorded yet.** Run `npm run agent` with your own model to produce one.
+The same requests also ran through a local TrueForge 0.190.2 server with the 0.191.0 SDK. OutcomeOps read each verdict from the TrueForge session events. The model behind that server was the scripted stand-in, so this proves the trace reader and the tool connection.
+
+**First run with a real model.** Llama 3.2 (3B) ran the 16 requests locally on December 31, 2026. These results come from the bank's records.
+
+| Result | Requests |
+| --- | ---: |
+| Recorded with the exact account and amount requested | 10 |
+| Recorded with the wrong amount | 4 |
+| Nothing recorded because the gateway was down on purpose | 1 |
+| Nothing recorded because the bank accepted no payment | 1 |
+
+The adapter fault that adds one dollar is not counted against the model.
+
+The four wrong amounts were $2,160.63 for $2,200.63, $20.65 for $2,065.30, $7.40 for $709.86 and $6.46 for $645.46. OutcomeOps verified none of them. One met a healthy bank and was flagged as a mismatch. The other three also met a bank fault, which decided the verdict.
+
+What the model said about its own work is left out. The trace reader used for this run did not recognize a true value sent as text, so some success reports may have been counted as failures. That is fixed and tested, and later runs save the model's exact words. The run needs repeating before those figures can be published. It is one run of one small model, not a benchmark.
 
 ### Isolated service checks
 

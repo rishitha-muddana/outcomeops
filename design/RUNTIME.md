@@ -62,9 +62,9 @@ The trial gives an agent 16 payment requests per set. Half meet a healthy bank a
 
 1. Run `npm run agent -- --scripted` first. It follows fixed rules, needs no key and shows the full report. It is not an AI model.
 2. Run `npm run setup` in your own terminal to choose Ollama, OpenAI, Anthropic, OpenRouter or another OpenAI-compatible service. The model must support tool calls. The key is hidden as you type and saved to `.env` with owner-only permissions. To use a different key later, run it again.
-3. Run `npm run agent`. Each request is limited to eight model calls. Your provider may charge for them, so set a spending limit there first.
+3. Run `npm run agent`. Each request is limited to eight model calls. A hosted provider may charge for them, so set a spending limit there first. A local model gets five minutes per reply and a hosted one gets 90 seconds. If a reply takes longer, the trial stops and keeps the finished requests.
 
-The report compares what was broken, what the agent said and what the record shows. It lists separately any case where the agent itself did something unexpected, such as sending the wrong amount. Import `data/agent-run.json` to inspect each case, or add `--save` to see the day in the local console. Use `--repeat` for more sets.
+The report compares what was broken, what the agent said and what the record shows. It lists separately any case where the agent itself went wrong, such as sending the wrong amount. The model's exact words and amounts are saved in `data/agent-details.json`. Import `data/agent-run.json` to inspect each case, or add `--save` to see the day in the local console. Use `--repeat` for more sets.
 
 For TrueForge, set TRUEFORGE_BASE_URL and TRUEFORGE_MODEL and add `--trueforge`. The trial registers a temporary tool server, runs one session per request, reads the session events back and removes the registration. TrueForge blocks loopback addresses by default. On a development server only, start it with `OUTBOUND_URL_ALLOWED_HOSTS='["127.0.0.1"]'`.
 
