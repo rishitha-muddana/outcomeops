@@ -118,12 +118,12 @@ npm run agent -- --scripted
 **With a free model on your computer.** Install [Ollama](https://ollama.com/download), then run:
 
 ```sh
-ollama pull qwen3:4b
+ollama pull qwen3:4b-instruct
 npm run setup
 npm run agent
 ```
 
-In setup, choose **1** for Ollama and enter `qwen3:4b`. No API key is needed.
+In setup, choose **1** for Ollama and enter `qwen3:4b-instruct`. No API key is needed. Keep the `-instruct` ending. Plain `qwen3:4b` writes out its reasoning before each answer and can run out of time on an ordinary computer.
 
 **With a hosted model.** Run `npm run setup` and choose OpenAI, Anthropic, OpenRouter or another compatible service. Your key stays hidden as you type and is saved in a file that Git ignores. The provider may charge you, so set a spending limit first. A run makes at most 128 model calls.
 
@@ -152,7 +152,19 @@ Clean demo data makes any checker look perfect. This test removes, delays and re
 
 Trusting the API response alone catches about 5% of the same failures. When the evidence conflicts, OutcomeOps usually asks for a person instead of guessing. The data is synthetic and I chose the [damage levels](design/BENCHMARKS.md#messy-evidence), so this shows how the checks hold up, not what to expect in production.
 
-**First run with a real model.** Llama 3.2 (3B), running locally, sent the wrong amount in 4 of 16 payments. Once it sent $20.65 instead of $2,065.30. OutcomeOps marked none of the four as verified. This is one small run, not a benchmark. See the [details and what was left out](design/BENCHMARKS.md#agent-trials).
+**Two real models.** I gave two small, free models the same 48 payment requests. In half of them the pretend bank worked. In the other half it was broken on purpose.
+
+| Out of 48 requests | Qwen3 4B | Llama 3.2 3B |
+| --- | ---: | ---: |
+| The agent said the payment was done | 43 | 37 |
+| It said so, but the ledger disagreed | 19 | 25 |
+| The agent sent the wrong amount | 0 | 15 |
+
+- **Llama made its own mistakes.** Asked to pay $2,342.45, it sent $12.42 and reported success.
+- **Qwen3 got every amount right and could still be wrong.** In 18 of its 19 false reports, the bank failed. In the other, Qwen3 got no reply, tried again and paid $805.14 twice.
+- **OutcomeOps flagged every false report** and verified none of the wrong payments.
+
+I planted the bank faults, so these counts show what the checks catch, not how often agents fail in real use. Each model ran once. See the [full results](design/BENCHMARKS.md#agent-trials).
 
 Run the checks yourself:
 
