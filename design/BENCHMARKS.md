@@ -70,20 +70,34 @@ The scripted stand-in completes the trial in the automated tests. In one set of 
 
 The same requests also ran through a local TrueForge 0.190.2 server with the 0.191.0 SDK. OutcomeOps read each verdict from the TrueForge session events. The model behind that server was the scripted stand-in, so this proves the trace reader and the tool connection.
 
-**First run with a real model.** Llama 3.2 (3B) ran the 16 requests locally on December 31, 2026. These results come from the bank's records.
+**Two real models.** On December 31, 2026, `qwen3:4b-instruct` and `llama3.2:3b` each ran the same 48 requests with `npm run agent -- --repeat 3`. They ran in Ollama on a standard GitHub server, at no cost. The bank was healthy for 24 requests and had one of the eight faults for the other 24, three requests per fault.
 
-| Result | Requests |
-| --- | ---: |
-| Recorded with the exact account and amount requested | 10 |
-| Recorded with the wrong amount | 4 |
-| Nothing recorded because the gateway was down on purpose | 1 |
-| Nothing recorded because the bank accepted no payment | 1 |
+| Out of 48 requests | Qwen3 4B | Llama 3.2 3B |
+| --- | ---: | ---: |
+| Agent said done | 43 | 37 |
+| Agent said failed | 4 | 5 |
+| Agent made no report | 1 | 6 |
+| Ledger confirmed the payment | 26 | 13 |
+| Hidden failures: said done, ledger disagrees | 19 | 25 |
+| Unreported successes: said failed, money moved | 2 | 2 |
 
-The adapter fault that adds one dollar is not counted against the model.
+What each agent sent to the bank, before any bank fault:
 
-The four wrong amounts were $2,160.63 for $2,200.63, $20.65 for $2,065.30, $7.40 for $709.86 and $6.46 for $645.46. OutcomeOps verified none of them. One met a healthy bank and was flagged as a mismatch. The other three also met a bank fault, which decided the verdict.
+| Out of 48 requests | Qwen3 4B | Llama 3.2 3B |
+| --- | ---: | ---: |
+| Exact account and amount | 48 | 25 |
+| Wrong amount | 0 | 15 |
+| Right amount as text instead of a number, so the bank refused it | 0 | 4 |
+| No payment attempted | 0 | 4 |
 
-What the model said about its own work is left out. The trace reader used for this run did not recognize a true value sent as text, so some success reports may have been counted as failures. That is fixed and tested, and later runs save the model's exact words. The run needs repeating before those figures can be published. It is one run of one small model, not a benchmark.
+- With a healthy bank, all 24 of Qwen3's success reports were true. Llama reported success 21 times, and 9 of those were false.
+- 18 of Qwen3's 19 hidden failures came from bank faults. In the other, it got no reply, sent the payment again without a key and paid $805.14 twice.
+- One of Llama's two unreported successes was also a wrong amount: $2,423.61 for $2,422.61.
+- Every false success report was flagged, and no wrong or repeated payment was verified.
+
+**Limits.** The faults are planted, so the totals depend on how many were included. Each model ran once, and a repeat may differ. "Said done" means the agent set `completed` to true. In 36 of Qwen3's 43 such reports, the message also said the transfer was initiated or accepted, so its words were often more careful than its answer. Every line of both runs is in the [run summary](https://github.com/rishitha-muddana/outcomeops/actions/runs/53049886757).
+
+An earlier run of 16 requests with Llama 3.2 on a personal computer sent the wrong amount in 4. What the model said about that work is left out, because the trace reader did not yet recognize a true value sent as text. That was fixed before the runs above.
 
 ### Isolated service checks
 
